@@ -1,6 +1,7 @@
 import { Inject, Module, type DynamicModule, type OnApplicationShutdown } from '@nestjs/common';
 import type { MongoClient } from 'mongodb';
-import { UNIT_OF_WORK } from '../tokens.js';
+import { ACCOUNT_REPOSITORY, UNIT_OF_WORK } from '../tokens.js';
+import { MongoAccountRepository } from './account-repository.js';
 import { createMongoClient } from './client.js';
 import { ensureIndexes } from './indexes.js';
 import { MongoUnitOfWork } from './unit-of-work.js';
@@ -32,13 +33,19 @@ export class MongoPersistenceModule implements OnApplicationShutdown {
           },
         },
         {
+          provide: ACCOUNT_REPOSITORY,
+          inject: [MONGO_CLIENT],
+          useFactory: (client: MongoClient): MongoAccountRepository =>
+            new MongoAccountRepository(client.db(options.dbName)),
+        },
+        {
           provide: UNIT_OF_WORK,
           inject: [MONGO_CLIENT],
           useFactory: (client: MongoClient): MongoUnitOfWork =>
             new MongoUnitOfWork(client, client.db(options.dbName)),
         },
       ],
-      exports: [UNIT_OF_WORK],
+      exports: [UNIT_OF_WORK, ACCOUNT_REPOSITORY],
     };
   }
 

@@ -4,18 +4,21 @@ import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import type { AccountRecord, UnitOfWork } from '../ports.js';
+import type { AccountRecord } from '../ports.js';
 import { InMemoryStore } from '../testing/in-memory.js';
-import { UNIT_OF_WORK } from '../tokens.js';
+import { ACCOUNT_REPOSITORY, UNIT_OF_WORK } from '../tokens.js';
 import { TransfersModule } from '../transfers.module.js';
 
 @Module({})
 class TestPersistenceModule {}
-const persistence = (uow: UnitOfWork): DynamicModule => ({
+const persistence = (store: InMemoryStore): DynamicModule => ({
   module: TestPersistenceModule,
   global: true,
-  providers: [{ provide: UNIT_OF_WORK, useValue: uow }],
-  exports: [UNIT_OF_WORK],
+  providers: [
+    { provide: UNIT_OF_WORK, useValue: store.uow },
+    { provide: ACCOUNT_REPOSITORY, useValue: store.accounts },
+  ],
+  exports: [UNIT_OF_WORK, ACCOUNT_REPOSITORY],
 });
 
 const wallet = (id: string, ownerId: string, currency: 'EUR' | 'USD' = 'EUR'): AccountRecord => ({
@@ -49,7 +52,7 @@ beforeEach(async () => {
   store.seed(wallet('acc-bob', 'bob'), 0n);
   store.seed(wallet('acc-bob-usd', 'bob', 'USD'), 0n);
   const moduleRef = await Test.createTestingModule({
-    imports: [TransfersModule, persistence(store.uow)],
+    imports: [TransfersModule, persistence(store)],
   }).compile();
   app = moduleRef.createNestApplication();
   app.useLogger(false);

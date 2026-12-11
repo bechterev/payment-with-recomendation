@@ -9,6 +9,7 @@ export interface AccountDoc {
   currency: Currency;
   /** Cached balance in minor units; the conditional $inc on it is what prevents overdrafts. */
   balance: bigint;
+  createdAt: Date;
 }
 export interface LedgerEntryDoc {
   transferId: string;

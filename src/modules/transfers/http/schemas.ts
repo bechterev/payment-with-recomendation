@@ -21,3 +21,6 @@ export const createTransferSchema = z
 export type CreateTransferBody = z.output<typeof createTransferSchema>;
 
 export const idempotencyKeySchema = z.string().regex(/^[A-Za-z0-9._:-]{1,128}$/);
+
+export const openWalletSchema = z.strictObject({ currency: z.enum(['EUR', 'USD']) });
+export const accountIdSchema = z.string().min(1).max(64);

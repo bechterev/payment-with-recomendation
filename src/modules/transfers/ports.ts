@@ -50,3 +50,22 @@ export interface UnitOfWork {
   /** Runs fn atomically: all effects commit together or none do. fn may be retried. */
   run<T>(fn: (tx: Tx) => Promise<T>): Promise<T>;
 }
+
+export interface NewAccount extends AccountRecord {
+  readonly createdAt: Date;
+}
+
+/** Read model of an account, including its cached balance (minor units; external accounts may be negative). */
+export interface AccountView extends AccountRecord {
+  readonly balance: bigint;
+  readonly createdAt: Date;
+}
+
+/** Account storage outside of money transactions. */
+export interface AccountRepository {
+  /** New accounts start with a zero balance. Must throw DuplicateWalletError for a second wallet of the same owner and currency. */
+  insert(account: NewAccount): Promise<void>;
+  findById(id: string): Promise<AccountView | undefined>;
+  findWallet(ownerId: string, currency: Currency): Promise<AccountView | undefined>;
+  listByOwner(ownerId: string): Promise<AccountView[]>;
+}

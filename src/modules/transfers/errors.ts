@@ -11,3 +11,5 @@ export class IdempotencyConflictError extends Error {
 }
 /** Raised by a repository when a concurrent request already stored the same (owner, key). */
 export class DuplicateIdempotencyKeyError extends Error {}
+/** Raised by a repository when the owner already has a wallet in that currency. */
+export class DuplicateWalletError extends Error {}

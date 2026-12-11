@@ -4,6 +4,13 @@ import { collectionsOf } from './collections.js';
 /** Creates the indexes the service relies on. The unique idempotency index is mandatory. */
 export const ensureIndexes = async (db: Db): Promise<void> => {
   const c = collectionsOf(db);
+  // One wallet per owner and currency. Partial: it constrains wallets only (external accounts are exempt).
+  await c.accounts.createIndex(
+    { ownerId: 1, currency: 1 },
+    { unique: true, partialFilterExpression: { kind: 'wallet' } },
+    undefined,
+  );
+  await c.accounts.createIndex({ ownerId: 1, createdAt: 1 });
   await c.idempotency.createIndex({ ownerId: 1, key: 1 }, { unique: true }, undefined);
   await c.ledgerEntries.createIndex({ transferId: 1 });
   await c.ledgerEntries.createIndex({ accountId: 1 });

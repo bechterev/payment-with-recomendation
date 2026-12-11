@@ -1,9 +1,18 @@
 import type { LedgerEntry } from '../../ledger/index.js';
-import { DuplicateIdempotencyKeyError } from '../errors.js';
-import type { AccountRecord, IdempotencyRecord, TransferRecord, Tx, UnitOfWork } from '../ports.js';
+import { DuplicateIdempotencyKeyError, DuplicateWalletError } from '../errors.js';
+import type {
+  AccountRecord,
+  AccountRepository,
+  AccountView,
+  IdempotencyRecord,
+  TransferRecord,
+  Tx,
+  UnitOfWork,
+} from '../ports.js';
 
 interface AccountRow extends AccountRecord {
   balance: bigint;
+  createdAt: Date;
 }
 interface State {
   accounts: Map<string, AccountRow>;
@@ -19,6 +28,14 @@ const emptyState = (): State => ({
   idempotency: new Map(),
 });
 const idemId = (ownerId: string, key: string): string => `${ownerId}\u0000${key}`;
+const toView = (row: AccountRow): AccountView => ({
+  id: row.id,
+  ownerId: row.ownerId,
+  kind: row.kind,
+  currency: row.currency,
+  balance: row.balance,
+  createdAt: row.createdAt,
+});
 const toRecord = (row: AccountRow | undefined): AccountRecord | undefined =>
   row && { id: row.id, ownerId: row.ownerId, kind: row.kind, currency: row.currency };
 
@@ -33,8 +50,37 @@ export class InMemoryStore {
     run: <T>(fn: (tx: Tx) => Promise<T>): Promise<T> => this.serial(() => this.runIn(fn)),
   };
 
+  /** Committed-state account repository (used outside money transactions). */
+  readonly accounts: AccountRepository = {
+    insert: (account) => {
+      const clash =
+        account.kind === 'wallet' &&
+        [...this.state.accounts.values()].some(
+          (r) =>
+            r.kind === 'wallet' && r.ownerId === account.ownerId && r.currency === account.currency,
+        );
+      if (clash) return Promise.reject(new DuplicateWalletError());
+      this.state.accounts.set(account.id, { ...account, balance: 0n });
+      return Promise.resolve();
+    },
+    findById: (id) => {
+      const row = this.state.accounts.get(id);
+      return Promise.resolve(row && toView(row));
+    },
+    findWallet: (ownerId, currency) => {
+      const row = [...this.state.accounts.values()].find(
+        (r) => r.kind === 'wallet' && r.ownerId === ownerId && r.currency === currency,
+      );
+      return Promise.resolve(row && toView(row));
+    },
+    listByOwner: (ownerId) =>
+      Promise.resolve(
+        [...this.state.accounts.values()].filter((r) => r.ownerId === ownerId).map(toView),
+      ),
+  };
+
   seed(account: AccountRecord, balance: bigint): void {
-    this.state.accounts.set(account.id, { ...account, balance });
+    this.state.accounts.set(account.id, { ...account, balance, createdAt: new Date(0) });
   }
   balance(accountId: string): bigint {
     return this.state.accounts.get(accountId)?.balance ?? 0n;

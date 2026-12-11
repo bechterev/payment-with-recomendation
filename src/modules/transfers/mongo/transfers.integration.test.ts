@@ -54,8 +54,22 @@ beforeEach(async () => {
   c = collectionsOf(db);
   await ensureIndexes(db);
   await c.accounts.insertMany([
-    { _id: 'acc-alice', ownerId: 'alice', kind: 'wallet', currency: 'EUR', balance: 100n },
-    { _id: 'acc-bob', ownerId: 'bob', kind: 'wallet', currency: 'EUR', balance: 0n },
+    {
+      _id: 'acc-alice',
+      ownerId: 'alice',
+      kind: 'wallet',
+      currency: 'EUR',
+      balance: 100n,
+      createdAt: new Date(0),
+    },
+    {
+      _id: 'acc-bob',
+      ownerId: 'bob',
+      kind: 'wallet',
+      currency: 'EUR',
+      balance: 0n,
+      createdAt: new Date(0),
+    },
   ]);
   service = new TransferService({
     uow: new MongoUnitOfWork(client, db),
