@@ -17,24 +17,35 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "coverage": "vitest run --coverage",
-    "check": "npm run typecheck && npm run lint && npm run format:check && npm run arch && npm run coverage",
-    "test:integration": "vitest run --config vitest.integration.config.ts"
+    "check": "npm run typecheck && npm run lint && npm run format:check && npm run arch && npm run coverage && npm run build",
+    "test:integration": "vitest run --config vitest.integration.config.ts",
+    "start": "node dist/server.js"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@nestjs/testing": "^12.6.3",
+    "@types/express": "^5.0.6",
     "@types/node": "^26.6.11",
+    "@types/supertest": "^7.2.1",
     "@vitest/coverage-v8": "^5.1.2",
     "dependency-cruiser": "^18.9.0",
     "eslint": "^10.16.0",
     "eslint-config-prettier": "^10.1.9",
     "fast-check": "^4.11.0",
     "prettier": "^3.10.2",
+    "supertest": "^7.3.2",
     "tsx": "^4.23.15",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.75.0",
     "vitest": "^5.1.2"
   },
   "dependencies": {
-    "mongodb": "^7.10.0"
+    "@nestjs/common": "^12.6.3",
+    "@nestjs/core": "^12.6.3",
+    "@nestjs/platform-express": "^12.6.3",
+    "mongodb": "^7.10.0",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2",
+    "zod": "^4.6.7"
   }
 }

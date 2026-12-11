@@ -11,6 +11,19 @@ npm run check
 docker compose up -d   # MongoDB replica set (needed for transactions)
 ```
 
+## Run
+
+```
+docker compose up -d
+export MONGODB_URI='mongodb://localhost:27017/?directConnection=true'
+npm run dev            # or: npm run build && npm start
+curl -X POST localhost:3000/transfers \
+  -H 'x-user-id: alice' -H 'idempotency-key: demo-1' -H 'content-type: application/json' \
+  -d '{"fromAccountId":"acc-alice","toAccountId":"acc-bob","amount":{"value":"100","currency":"EUR"}}'
+```
+
+Accounts must exist first (no account endpoints yet): insert them in the `accounts` collection. `x-user-id` is a learning stand-in for real auth (see ADR 0002).
+
 ## Tests
 
 - `npm run check` — fast gate, no database needed.

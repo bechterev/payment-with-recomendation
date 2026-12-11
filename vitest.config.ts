@@ -11,6 +11,7 @@ export default defineConfig({
       exclude: [
         'src/**/*.test.ts',
         'src/server.ts',
+        'src/app.module.ts', // wiring only
         'src/**/testing/**', // test doubles
         'src/**/mongo/**', // covered by integration tests
       ],

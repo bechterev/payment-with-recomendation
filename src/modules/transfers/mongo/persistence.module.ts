@@ -1,0 +1,48 @@
+import { Inject, Module, type DynamicModule, type OnApplicationShutdown } from '@nestjs/common';
+import type { MongoClient } from 'mongodb';
+import { UNIT_OF_WORK } from '../tokens.js';
+import { createMongoClient } from './client.js';
+import { ensureIndexes } from './indexes.js';
+import { MongoUnitOfWork } from './unit-of-work.js';
+
+const MONGO_CLIENT = Symbol('MONGO_CLIENT');
+
+export interface MongoPersistenceOptions {
+  readonly uri: string;
+  readonly dbName: string;
+}
+
+/** Global persistence module: connects, creates indexes, provides UNIT_OF_WORK, closes on shutdown. */
+@Module({})
+export class MongoPersistenceModule implements OnApplicationShutdown {
+  constructor(@Inject(MONGO_CLIENT) private readonly client: MongoClient) {}
+
+  static forRoot(options: MongoPersistenceOptions): DynamicModule {
+    return {
+      module: MongoPersistenceModule,
+      global: true,
+      providers: [
+        {
+          provide: MONGO_CLIENT,
+          useFactory: async (): Promise<MongoClient> => {
+            const client = createMongoClient(options.uri);
+            await client.connect();
+            await ensureIndexes(client.db(options.dbName));
+            return client;
+          },
+        },
+        {
+          provide: UNIT_OF_WORK,
+          inject: [MONGO_CLIENT],
+          useFactory: (client: MongoClient): MongoUnitOfWork =>
+            new MongoUnitOfWork(client, client.db(options.dbName)),
+        },
+      ],
+      exports: [UNIT_OF_WORK],
+    };
+  }
+
+  async onApplicationShutdown(): Promise<void> {
+    await this.client.close();
+  }
+}

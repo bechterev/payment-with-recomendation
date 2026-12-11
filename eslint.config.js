@@ -16,6 +16,7 @@ export default defineConfig(
     },
     rules: {
       eqeqeq: ['error', 'always'],
+      '@typescript-eslint/no-extraneous-class': ['error', { allowWithDecorator: true }],
       'no-console': 'error',
       '@typescript-eslint/no-explicit-any': 'error',
       '@typescript-eslint/no-floating-promises': 'error',
