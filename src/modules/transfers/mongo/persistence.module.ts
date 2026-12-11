@@ -4,6 +4,7 @@ import { ACCOUNT_REPOSITORY, UNIT_OF_WORK } from '../tokens.js';
 import { MongoAccountRepository } from './account-repository.js';
 import { createMongoClient } from './client.js';
 import { ensureIndexes } from './indexes.js';
+import { ensurePspAccounts } from './psp-accounts.js';
 import { MongoUnitOfWork } from './unit-of-work.js';
 
 const MONGO_CLIENT = Symbol('MONGO_CLIENT');
@@ -29,6 +30,7 @@ export class MongoPersistenceModule implements OnApplicationShutdown {
             const client = createMongoClient(options.uri);
             await client.connect();
             await ensureIndexes(client.db(options.dbName));
+            await ensurePspAccounts(client.db(options.dbName));
             return client;
           },
         },

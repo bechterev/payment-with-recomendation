@@ -16,6 +16,7 @@ docker compose up -d   # MongoDB replica set (needed for transactions)
 ```
 docker compose up -d
 export MONGODB_URI='mongodb://localhost:27017/?directConnection=true'
+export PSP_WEBHOOK_SECRET='at-least-16-characters-long'   # required, min 16 chars
 npm run dev            # or: npm run build && npm start
 
 # open wallets (idempotent: one wallet per owner and currency)
@@ -29,9 +30,17 @@ curl -X POST localhost:3000/transfers \
   -d '{"fromAccountId":"<alice-id>","toAccountId":"<bob-id>","amount":{"value":"100","currency":"EUR"}}'
 ```
 
-New wallets start empty and there is no top-up endpoint yet (it arrives with the payment-provider webhook).
-For local experiments only, give a wallet a starting balance in `mongosh` (this bypasses the ledger, so
-balances will no longer reconcile with ledger entries): `db.accounts.updateOne({_id: "<id>"}, {$set: {balance: NumberLong(10000)}})`.
+New wallets start empty. Fund one by simulating the payment provider (signed webhook, see ADR 0004):
+
+```
+BODY='{"id":"evt_1","type":"payment.succeeded","walletId":"<alice-id>","amount":{"value":"10000","currency":"EUR"}}'
+TS=$(date +%s)
+SIG=$(printf '%s.%s' "$TS" "$BODY" | openssl dgst -sha256 -hmac "$PSP_WEBHOOK_SECRET" -hex | sed 's/^.* //')
+curl -X POST localhost:3000/webhooks/psp -H 'content-type: application/json' \
+  -H "x-psp-signature: t=$TS,v1=$SIG" -d "$BODY"
+# send it again: {"status":"duplicate"} and the balance does not change
+```
+
 `x-user-id` is a learning stand-in for real auth (see ADR 0002).
 
 ## Tests

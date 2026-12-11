@@ -1,0 +1,182 @@
+import type { Server } from 'node:http';
+import type { INestApplication, NestApplicationOptions } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import request from 'supertest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { signatureHeader } from '../psp-signature.js';
+import { InMemoryStore } from '../testing/in-memory.js';
+import { persistence, TEST_PSP_SECRET } from '../testing/test-module.js';
+import { CLOCK } from '../tokens.js';
+import { PSP_OWNER, pspAccountId } from '../topup-service.js';
+import { TransfersModule } from '../transfers.module.js';
+
+const NOW = 1_700_000_000;
+// eslint-disable-next-line @typescript-eslint/no-unsafe-class-instance-assignment -- Nest's options type extends a class that only has plain fields
+const appOptions: NestApplicationOptions = { rawBody: true };
+let app: INestApplication;
+let store: InMemoryStore;
+
+const http = (): request.Agent => request(app.getHttpServer() as Server);
+const event = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
+  id: 'evt_1',
+  type: 'payment.succeeded',
+  walletId: 'w1',
+  amount: { value: '500', currency: 'EUR' },
+  ...over,
+});
+/** Sends exactly the signed bytes, like a real provider. */
+const deliver = (
+  payload: unknown,
+  opts: { secret?: string; at?: number; header?: string | null } = {},
+): request.Test => {
+  const raw = Buffer.from(typeof payload === 'string' ? payload : JSON.stringify(payload));
+  const header =
+    opts.header === undefined
+      ? signatureHeader(opts.secret ?? TEST_PSP_SECRET, opts.at ?? NOW, raw)
+      : opts.header;
+  const req = http().post('/webhooks/psp').set('content-type', 'application/json');
+  return (header === null ? req : req.set('x-psp-signature', header)).send(raw.toString());
+};
+
+beforeEach(async () => {
+  store = new InMemoryStore();
+  store.seed(
+    { id: pspAccountId('EUR'), ownerId: PSP_OWNER, kind: 'external', currency: 'EUR' },
+    0n,
+  );
+  store.seed({ id: 'w1', ownerId: 'alice', kind: 'wallet', currency: 'EUR' }, 0n);
+  const moduleRef = await Test.createTestingModule({
+    imports: [TransfersModule, persistence(store)],
+  })
+    .overrideProvider(CLOCK)
+    .useValue({ now: () => new Date(NOW * 1000) })
+    .compile();
+  app = moduleRef.createNestApplication(appOptions);
+  app.useLogger(false);
+  await app.init();
+});
+afterEach(async () => {
+  await app.close();
+});
+
+describe('POST /webhooks/psp', () => {
+  it('credits the wallet for a correctly signed event', async () => {
+    const res = await deliver(event());
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ status: 'credited' });
+    expect(store.balance('w1')).toBe(500n);
+  });
+  it('answers 200 duplicate for a re-delivered event and credits only once', async () => {
+    await deliver(event());
+    const res = await deliver(event());
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ status: 'duplicate' });
+    expect(store.balance('w1')).toBe(500n);
+  });
+  it('answers 409 when an event id is reused with a different amount', async () => {
+    await deliver(event());
+    const res = await deliver(event({ amount: { value: '900', currency: 'EUR' } }));
+
+    expect(res.status).toBe(409);
+    expect(store.balance('w1')).toBe(500n);
+  });
+
+  describe('authenticity: nothing happens without a valid signature', () => {
+    it.each([
+      ['missing signature', { header: null }],
+      ['garbage signature', { header: 'nope' }],
+      ['wrong secret', { secret: 'another-secret-0123456789' }],
+      ['stale timestamp (replay of a captured request)', { at: NOW - 301 }],
+      ['timestamp from the future', { at: NOW + 301 }],
+    ])('answers 401 for %s', async (_name, opts) => {
+      const res = await deliver(event(), opts);
+
+      expect(res.status).toBe(401);
+      expect(store.balance('w1')).toBe(0n);
+      expect(store.transferCount()).toBe(0);
+    });
+    it('answers 401 when the body was altered after signing', async () => {
+      const signed = Buffer.from(JSON.stringify(event()));
+      const header = signatureHeader(TEST_PSP_SECRET, NOW, signed);
+      const res = await http()
+        .post('/webhooks/psp')
+        .set('content-type', 'application/json')
+        .set('x-psp-signature', header)
+        .send(JSON.stringify(event({ amount: { value: '999999', currency: 'EUR' } })));
+
+      expect(res.status).toBe(401);
+      expect(store.balance('w1')).toBe(0n);
+    });
+    it('does not accept a user header as authentication', async () => {
+      const res = await http()
+        .post('/webhooks/psp')
+        .set('x-user-id', PSP_OWNER)
+        .set('content-type', 'application/json')
+        .send(JSON.stringify(event()));
+
+      expect(res.status).toBe(401);
+    });
+  });
+
+  describe('validation (signed but malformed)', () => {
+    it.each([
+      ['unknown event type', event({ type: 'payment.refunded' })],
+      ['extra field', event({ extra: 1 })],
+      ['zero amount', event({ amount: { value: '0', currency: 'EUR' } })],
+      ['negative amount', event({ amount: { value: '-5', currency: 'EUR' } })],
+      ['float amount', event({ amount: { value: '1.5', currency: 'EUR' } })],
+      ['bad currency', event({ amount: { value: '5', currency: 'GBP' } })],
+      ['bad event id', event({ id: 'has space' })],
+      ['not an object', '[]'],
+    ])('answers 400 for %s', async (_name, payload) => {
+      const res = await deliver(payload);
+
+      expect(res.status).toBe(400);
+      expect(store.balance('w1')).toBe(0n);
+    });
+  });
+
+  it('answers 404 for a wallet that does not exist', async () => {
+    const res = await deliver(event({ walletId: 'nope' }));
+
+    expect(res.status).toBe(404);
+  });
+  it('lets the credited user spend the money through the normal transfer API', async () => {
+    store.seed({ id: 'w2', ownerId: 'bob', kind: 'wallet', currency: 'EUR' }, 0n);
+    await deliver(event());
+
+    const res = await http()
+      .post('/transfers')
+      .set('x-user-id', 'alice')
+      .set('idempotency-key', 'k1')
+      .send({ fromAccountId: 'w1', toAccountId: 'w2', amount: { value: '200', currency: 'EUR' } });
+
+    expect(res.status).toBe(201);
+    expect(store.balance('w1')).toBe(300n);
+    expect(store.balance('w2')).toBe(200n);
+  });
+});
+
+describe('the PSP identity cannot be claimed by a caller', () => {
+  it.each(['system:psp', 'system:anything'])('rejects x-user-id %s with 401', async (id) => {
+    const res = await http().post('/accounts').set('x-user-id', id).send({ currency: 'EUR' });
+
+    expect(res.status).toBe(401);
+  });
+  it('cannot drain the PSP account through POST /transfers', async () => {
+    const res = await http()
+      .post('/transfers')
+      .set('x-user-id', PSP_OWNER)
+      .set('idempotency-key', 'k1')
+      .send({
+        fromAccountId: pspAccountId('EUR'),
+        toAccountId: 'w1',
+        amount: { value: '1000', currency: 'EUR' },
+      });
+
+    expect(res.status).toBe(401);
+    expect(store.balance('w1')).toBe(0n);
+  });
+});

@@ -21,7 +21,9 @@ const userIdSchema = z
   .string()
   .min(1)
   .max(64)
-  .regex(/^[A-Za-z0-9._:-]+$/);
+  .regex(/^[A-Za-z0-9._:-]+$/)
+  // `system:*` ids belong to internal actors (e.g. the payment provider); a caller must never be one.
+  .refine((id) => !id.startsWith('system:'));
 
 @Injectable()
 export class FakeAuthGuard implements CanActivate {

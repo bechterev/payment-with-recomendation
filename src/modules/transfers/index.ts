@@ -10,3 +10,4 @@ export type { TransferCommand, TransferDeps, TransferResult } from './transfer-s
 export { ACCOUNT_REPOSITORY, UNIT_OF_WORK } from './tokens.js';
 export { TransfersModule } from './transfers.module.js';
 export { MongoPersistenceModule } from './mongo/persistence.module.js';
+export { PspConfigModule } from './psp-config.module.js';

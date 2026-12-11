@@ -1,23 +1,11 @@
 import type { Server } from 'node:http';
-import { Module, type DynamicModule, type INestApplication } from '@nestjs/common';
+import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { InMemoryStore } from '../testing/in-memory.js';
-import { ACCOUNT_REPOSITORY, UNIT_OF_WORK } from '../tokens.js';
+import { persistence } from '../testing/test-module.js';
 import { TransfersModule } from '../transfers.module.js';
-
-@Module({})
-class TestPersistenceModule {}
-const persistence = (store: InMemoryStore): DynamicModule => ({
-  module: TestPersistenceModule,
-  global: true,
-  providers: [
-    { provide: UNIT_OF_WORK, useValue: store.uow },
-    { provide: ACCOUNT_REPOSITORY, useValue: store.accounts },
-  ],
-  exports: [UNIT_OF_WORK, ACCOUNT_REPOSITORY],
-});
 
 let app: INestApplication;
 let store: InMemoryStore;
