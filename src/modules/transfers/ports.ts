@@ -69,3 +69,21 @@ export interface AccountRepository {
   findWallet(ownerId: string, currency: Currency): Promise<AccountView | undefined>;
   listByOwner(ownerId: string): Promise<AccountView[]>;
 }
+
+/** Position in the history order (newest first): everything strictly after it is "older". */
+export interface HistoryCursor {
+  readonly createdAt: Date;
+  readonly id: string;
+}
+
+/** Read-only view over transfers, outside money transactions. */
+export interface TransferHistoryRepository {
+  /**
+   * Transfers where the account is sender or receiver, ordered by (createdAt desc, id desc).
+   * With `before`, returns only transfers strictly older than that position.
+   */
+  listForAccount(
+    accountId: string,
+    query: { readonly limit: number; readonly before?: HistoryCursor | undefined },
+  ): Promise<TransferRecord[]>;
+}

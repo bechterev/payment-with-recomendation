@@ -5,6 +5,7 @@ import type {
   AccountRepository,
   AccountView,
   IdempotencyRecord,
+  TransferHistoryRepository,
   TransferRecord,
   Tx,
   UnitOfWork,
@@ -79,6 +80,27 @@ export class InMemoryStore {
       ),
   };
 
+  /** Committed-state history repository: newest first, ties broken by id (both descending). */
+  readonly history: TransferHistoryRepository = {
+    listForAccount: (accountId, { limit, before }) => {
+      const older = (t: TransferRecord): boolean =>
+        !before ||
+        t.createdAt.getTime() < before.createdAt.getTime() ||
+        (t.createdAt.getTime() === before.createdAt.getTime() && t.id < before.id);
+      const rows = [...this.state.transfers.values()]
+        .filter((t) => (t.fromAccountId === accountId || t.toAccountId === accountId) && older(t))
+        .sort(
+          (a, b) =>
+            b.createdAt.getTime() - a.createdAt.getTime() ||
+            (a.id < b.id ? 1 : a.id > b.id ? -1 : 0),
+        );
+      return Promise.resolve(rows.slice(0, limit));
+    },
+  };
+
+  seedTransfer(transfer: TransferRecord): void {
+    this.state.transfers.set(transfer.id, transfer);
+  }
   seed(account: AccountRecord, balance: bigint): void {
     this.state.accounts.set(account.id, { ...account, balance, createdAt: new Date(0) });
   }

@@ -1,5 +1,10 @@
 import { Module, type DynamicModule } from '@nestjs/common';
-import { ACCOUNT_REPOSITORY, PSP_WEBHOOK_SECRET, UNIT_OF_WORK } from '../tokens.js';
+import {
+  ACCOUNT_REPOSITORY,
+  PSP_WEBHOOK_SECRET,
+  TRANSFER_HISTORY,
+  UNIT_OF_WORK,
+} from '../tokens.js';
 import type { InMemoryStore } from './in-memory.js';
 
 export const TEST_PSP_SECRET = 'test-secret-0123456789';
@@ -14,7 +19,8 @@ export const persistence = (store: InMemoryStore): DynamicModule => ({
   providers: [
     { provide: UNIT_OF_WORK, useValue: store.uow },
     { provide: ACCOUNT_REPOSITORY, useValue: store.accounts },
+    { provide: TRANSFER_HISTORY, useValue: store.history },
     { provide: PSP_WEBHOOK_SECRET, useValue: TEST_PSP_SECRET },
   ],
-  exports: [UNIT_OF_WORK, ACCOUNT_REPOSITORY, PSP_WEBHOOK_SECRET],
+  exports: [UNIT_OF_WORK, ACCOUNT_REPOSITORY, TRANSFER_HISTORY, PSP_WEBHOOK_SECRET],
 });

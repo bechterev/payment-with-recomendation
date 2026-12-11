@@ -3,3 +3,4 @@ export const UNIT_OF_WORK = Symbol('UNIT_OF_WORK');
 export const ACCOUNT_REPOSITORY = Symbol('ACCOUNT_REPOSITORY');
 export const PSP_WEBHOOK_SECRET = Symbol('PSP_WEBHOOK_SECRET');
 export const CLOCK = Symbol('CLOCK');
+export const TRANSFER_HISTORY = Symbol('TRANSFER_HISTORY');

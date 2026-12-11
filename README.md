@@ -23,6 +23,7 @@ npm run dev            # or: npm run build && npm start
 curl -X POST localhost:3000/accounts -H 'x-user-id: alice' -H 'content-type: application/json' -d '{"currency":"EUR"}'
 curl -X POST localhost:3000/accounts -H 'x-user-id: bob'   -H 'content-type: application/json' -d '{"currency":"EUR"}'
 curl localhost:3000/accounts -H 'x-user-id: alice'          # list own accounts and balances
+curl 'localhost:3000/accounts/<alice-id>/history?limit=20' -H 'x-user-id: alice'   # newest first; pass nextCursor as ?cursor= for older pages
 
 # move money (use the account ids returned above)
 curl -X POST localhost:3000/transfers \

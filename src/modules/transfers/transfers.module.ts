@@ -4,17 +4,19 @@ import { APP_FILTER, APP_PIPE } from '@nestjs/core';
 import { systemClock } from '../../shared/clock.js';
 import { DomainExceptionFilter } from './http/domain-exception.filter.js';
 import { TransfersController } from './http/transfers.controller.js';
+import { HistoryController } from './http/history.controller.js';
 import { WebhooksController } from './http/webhooks.controller.js';
 import { AccountService } from './account-service.js';
 import { AccountsController } from './http/accounts.controller.js';
-import type { AccountRepository, UnitOfWork } from './ports.js';
-import { ACCOUNT_REPOSITORY, CLOCK, UNIT_OF_WORK } from './tokens.js';
+import { HistoryService } from './history-service.js';
+import type { AccountRepository, TransferHistoryRepository, UnitOfWork } from './ports.js';
+import { ACCOUNT_REPOSITORY, CLOCK, TRANSFER_HISTORY, UNIT_OF_WORK } from './tokens.js';
 import { TopUpService } from './topup-service.js';
 import { TransferService } from './transfer-service.js';
 
-/** Needs UNIT_OF_WORK, ACCOUNT_REPOSITORY and PSP_WEBHOOK_SECRET providers from a (global) persistence module. */
+/** Needs UNIT_OF_WORK, ACCOUNT_REPOSITORY, TRANSFER_HISTORY and PSP_WEBHOOK_SECRET providers from a (global) persistence module. */
 @Module({
-  controllers: [TransfersController, AccountsController, WebhooksController],
+  controllers: [TransfersController, AccountsController, HistoryController, WebhooksController],
   providers: [
     {
       provide: TransferService,
@@ -32,6 +34,14 @@ import { TransferService } from './transfer-service.js';
       provide: TopUpService,
       inject: [TransferService],
       useFactory: (transfers: TransferService): TopUpService => new TopUpService(transfers),
+    },
+    {
+      provide: HistoryService,
+      inject: [ACCOUNT_REPOSITORY, TRANSFER_HISTORY],
+      useFactory: (
+        accounts: AccountRepository,
+        history: TransferHistoryRepository,
+      ): HistoryService => new HistoryService({ accounts, history }),
     },
     { provide: CLOCK, useValue: systemClock },
     { provide: APP_FILTER, useClass: DomainExceptionFilter },

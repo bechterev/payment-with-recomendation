@@ -15,4 +15,7 @@ export const ensureIndexes = async (db: Db): Promise<void> => {
   await c.ledgerEntries.createIndex({ transferId: 1 });
   await c.ledgerEntries.createIndex({ accountId: 1 });
   await c.transfers.createIndex({ ownerId: 1, createdAt: -1 });
+  // History is read per account on either side of a transfer, newest first.
+  await c.transfers.createIndex({ fromAccountId: 1, createdAt: -1, _id: -1 });
+  await c.transfers.createIndex({ toAccountId: 1, createdAt: -1, _id: -1 });
 };

@@ -29,7 +29,8 @@ A learning project, but run by production rules: money must never be lost or dup
 10. Accounts: one wallet per owner and currency (partial unique index); the API never exposes `ownerId`; foreign and unknown accounts both return 404. A balance changes only through transfers. See `docs/adr/0003-accounts-in-transfers-module.md`.
 11. Tests must not depend on ordering that has a random tiebreaker (UUID ids) or on wall-clock time: use a deterministic clock or compare without order.
 12. Webhooks: verify the HMAC over the raw bytes and the timestamp window BEFORE parsing anything; the provider event id is the idempotency key; owner ids starting with `system:` are internal and must never come from a caller. See `docs/adr/0004-psp-webhook-topups.md`.
-13. Never touch `.env*` or commit secrets; the model name and API key come from the environment.
+13. Paginated reads use keyset cursors with a unique tiebreaker (never offset); fetch `limit + 1` to detect the next page; cursors are decoded strictly. See `docs/adr/0005-account-history.md`.
+14. Never touch `.env*` or commit secrets; the model name and API key come from the environment.
 
 ## Workflow
 

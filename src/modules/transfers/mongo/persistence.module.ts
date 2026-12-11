@@ -1,8 +1,9 @@
 import { Inject, Module, type DynamicModule, type OnApplicationShutdown } from '@nestjs/common';
 import type { MongoClient } from 'mongodb';
-import { ACCOUNT_REPOSITORY, UNIT_OF_WORK } from '../tokens.js';
+import { ACCOUNT_REPOSITORY, TRANSFER_HISTORY, UNIT_OF_WORK } from '../tokens.js';
 import { MongoAccountRepository } from './account-repository.js';
 import { createMongoClient } from './client.js';
+import { MongoTransferHistoryRepository } from './history-repository.js';
 import { ensureIndexes } from './indexes.js';
 import { ensurePspAccounts } from './psp-accounts.js';
 import { MongoUnitOfWork } from './unit-of-work.js';
@@ -41,13 +42,19 @@ export class MongoPersistenceModule implements OnApplicationShutdown {
             new MongoAccountRepository(client.db(options.dbName)),
         },
         {
+          provide: TRANSFER_HISTORY,
+          inject: [MONGO_CLIENT],
+          useFactory: (client: MongoClient): MongoTransferHistoryRepository =>
+            new MongoTransferHistoryRepository(client.db(options.dbName)),
+        },
+        {
           provide: UNIT_OF_WORK,
           inject: [MONGO_CLIENT],
           useFactory: (client: MongoClient): MongoUnitOfWork =>
             new MongoUnitOfWork(client, client.db(options.dbName)),
         },
       ],
-      exports: [UNIT_OF_WORK, ACCOUNT_REPOSITORY],
+      exports: [UNIT_OF_WORK, ACCOUNT_REPOSITORY, TRANSFER_HISTORY],
     };
   }
 

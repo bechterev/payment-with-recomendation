@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { money } from '../../../shared/money.js';
+import { decodeCursor } from './history-cursor.js';
 
 /** Amounts travel as strings of minor units: JSON numbers cannot carry int64 safely. */
 const amountSchema = z.strictObject({
@@ -38,3 +39,20 @@ export const pspEventSchema = z
     walletId: event.walletId,
     amount: money(BigInt(event.amount.value), event.amount.currency),
   }));
+
+export const historyQuerySchema = z.strictObject({
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+  cursor: z
+    .string()
+    .optional()
+    .transform((value, ctx) => {
+      if (value === undefined) return undefined;
+      const cursor = decodeCursor(value);
+      if (!cursor) {
+        ctx.addIssue({ code: 'custom', message: 'invalid cursor' });
+        return z.NEVER;
+      }
+      return cursor;
+    }),
+});
+export type HistoryQuery = z.output<typeof historyQuerySchema>;

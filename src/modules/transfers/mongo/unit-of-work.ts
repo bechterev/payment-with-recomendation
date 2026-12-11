@@ -5,31 +5,12 @@ import {
   type Db,
   type MongoClient,
 } from 'mongodb';
-import { money } from '../../../shared/money.js';
 import { DuplicateIdempotencyKeyError } from '../errors.js';
-import type { TransferRecord, Tx, UnitOfWork } from '../ports.js';
+import type { Tx, UnitOfWork } from '../ports.js';
 import { collectionsOf, type Collections } from './collections.js';
+import { toTransferRecord } from './mappers.js';
 
 const DUPLICATE_KEY = 11000;
-
-const toTransferRecord = (d: {
-  _id: string;
-  ownerId: string;
-  fromAccountId: string;
-  toAccountId: string;
-  amount: bigint;
-  currency: 'EUR' | 'USD';
-  status: TransferRecord['status'];
-  createdAt: Date;
-}): TransferRecord => ({
-  id: d._id,
-  ownerId: d.ownerId,
-  fromAccountId: d.fromAccountId,
-  toAccountId: d.toAccountId,
-  amount: money(d.amount, d.currency),
-  status: d.status,
-  createdAt: d.createdAt,
-});
 
 const txFor = (c: Collections, session: ClientSession): Tx => ({
   accounts: {
