@@ -5,7 +5,8 @@ A learning project, but run by production rules: money must never be lost or dup
 ## Commands
 
 - `npm run check` — full gate (typecheck, lint, prettier, module boundaries, tests + coverage).
-- `npm test`, `npm run arch`, `docker compose up -d` (MongoDB replica set).
+- `npm test`, `npm run arch`.
+- `docker compose up -d` then `MONGODB_URI=mongodb://localhost:27017/?directConnection=true npm run test:integration` — integration tests on a real MongoDB replica set (not part of `check`; CI runs them in a separate job).
 
 ## Structure
 
@@ -18,7 +19,7 @@ A learning project, but run by production rules: money must never be lost or dup
 
 1. Money is `Money` only (bigint, minor units). Never `number`/double.
 2. Balance is derived from immutable ledger entries (double entry). Entries are never updated or deleted; mistakes are fixed by reversal.
-3. Any money movement runs in one MongoDB transaction (session) with `writeConcern: majority` and is idempotent (Idempotency-Key, unique index).
+3. A wallet debit is one atomic conditional update (`balance >= amount`) inside the transaction; never read a balance and then write it (write skew). Any money movement runs in one MongoDB transaction (session) with `writeConcern: majority` and is idempotent (Idempotency-Key, unique index).
 4. Transfer status changes only through the state machine; an invalid transition throws.
 5. Webhooks: verify the HMAC signature, deduplicate by event id, tolerate retries and reordering.
 6. The AI assistant has **no tool that writes money**. Transfers are a draft plus a separate user confirmation. `userId` is injected by the server and never taken from model arguments.

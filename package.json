@@ -17,7 +17,8 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "coverage": "vitest run --coverage",
-    "check": "npm run typecheck && npm run lint && npm run format:check && npm run arch && npm run coverage"
+    "check": "npm run typecheck && npm run lint && npm run format:check && npm run arch && npm run coverage",
+    "test:integration": "vitest run --config vitest.integration.config.ts"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
@@ -33,5 +34,7 @@
     "typescript-eslint": "^8.75.0",
     "vitest": "^5.1.2"
   },
-  "dependencies": {}
+  "dependencies": {
+    "mongodb": "^7.10.0"
+  }
 }

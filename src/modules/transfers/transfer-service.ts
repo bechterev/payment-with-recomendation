@@ -1,0 +1,108 @@
+import { createHash } from 'node:crypto';
+import type { Clock } from '../../shared/clock.js';
+import type { Money } from '../../shared/money.js';
+import { buildTransferEntries, InsufficientFundsError, transition } from '../ledger/index.js';
+import {
+  AccountNotFoundError,
+  CurrencyMismatchError,
+  DuplicateIdempotencyKeyError,
+  IdempotencyConflictError,
+} from './errors.js';
+import type { TransferRecord, Tx, UnitOfWork } from './ports.js';
+
+export interface TransferCommand {
+  /** Authenticated caller, injected by the server (never taken from user or model input). */
+  readonly ownerId: string;
+  readonly idempotencyKey: string;
+  readonly fromAccountId: string;
+  readonly toAccountId: string;
+  readonly amount: Money;
+}
+
+export interface TransferResult {
+  readonly transfer: TransferRecord;
+  readonly replayed: boolean;
+}
+
+export interface TransferDeps {
+  readonly uow: UnitOfWork;
+  readonly clock: Clock;
+  readonly newId: () => string;
+}
+
+const hashRequest = (c: TransferCommand): string =>
+  createHash('sha256')
+    .update(
+      JSON.stringify([
+        c.fromAccountId,
+        c.toAccountId,
+        c.amount.amount.toString(),
+        c.amount.currency,
+      ]),
+    )
+    .digest('hex');
+
+export class TransferService {
+  constructor(private readonly deps: TransferDeps) {}
+
+  async execute(command: TransferCommand): Promise<TransferResult> {
+    try {
+      return await this.deps.uow.run((tx) => this.executeIn(tx, command));
+    } catch (error) {
+      if (!(error instanceof DuplicateIdempotencyKeyError)) throw error;
+      // A concurrent request with the same key committed first: run again and replay its result.
+      return this.deps.uow.run((tx) => this.executeIn(tx, command));
+    }
+  }
+
+  private async executeIn(tx: Tx, command: TransferCommand): Promise<TransferResult> {
+    const requestHash = hashRequest(command);
+    const prior = await tx.idempotency.find(command.ownerId, command.idempotencyKey);
+    if (prior) {
+      if (prior.requestHash !== requestHash) throw new IdempotencyConflictError();
+      const stored = await tx.transfers.get(prior.transferId);
+      if (!stored)
+        throw new Error(`idempotency record points to missing transfer ${prior.transferId}`);
+      return { transfer: stored, replayed: true };
+    }
+
+    const transferId = this.deps.newId();
+    // Reserve the key first so a concurrent duplicate fails fast, before any money moves.
+    await tx.idempotency.insert({
+      ownerId: command.ownerId,
+      key: command.idempotencyKey,
+      requestHash,
+      transferId,
+    });
+
+    const from = await tx.accounts.get(command.fromAccountId);
+    // Same error for "missing" and "not yours": do not reveal other users' accounts.
+    if (!from || from.ownerId !== command.ownerId)
+      throw new AccountNotFoundError(command.fromAccountId);
+    const to = await tx.accounts.get(command.toAccountId);
+    if (!to) throw new AccountNotFoundError(command.toAccountId);
+    const currency = command.amount.currency;
+    if (from.currency !== currency || to.currency !== currency) {
+      throw new CurrencyMismatchError(`accounts and amount must all use ${currency}`);
+    }
+
+    const entries = buildTransferEntries(transferId, from.id, to.id, command.amount);
+    if (!(await tx.accounts.debit(from, command.amount))) {
+      throw new InsufficientFundsError('insufficient funds');
+    }
+    await tx.accounts.credit(to, command.amount);
+    await tx.ledger.append(entries);
+
+    const transfer: TransferRecord = {
+      id: transferId,
+      ownerId: command.ownerId,
+      fromAccountId: from.id,
+      toAccountId: to.id,
+      amount: command.amount,
+      status: transition('created', 'complete'),
+      createdAt: this.deps.clock.now(),
+    };
+    await tx.transfers.insert(transfer);
+    return { transfer, replayed: false };
+  }
+}

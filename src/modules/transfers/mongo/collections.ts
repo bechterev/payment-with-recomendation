@@ -1,0 +1,49 @@
+import type { Collection, Db } from 'mongodb';
+import type { Currency } from '../../../shared/money.js';
+import type { AccountKind, Direction, TransferStatus } from '../../ledger/index.js';
+
+export interface AccountDoc {
+  _id: string;
+  ownerId: string;
+  kind: AccountKind;
+  currency: Currency;
+  /** Cached balance in minor units; the conditional $inc on it is what prevents overdrafts. */
+  balance: bigint;
+}
+export interface LedgerEntryDoc {
+  transferId: string;
+  accountId: string;
+  direction: Direction;
+  amount: bigint;
+  currency: Currency;
+}
+export interface TransferDoc {
+  _id: string;
+  ownerId: string;
+  fromAccountId: string;
+  toAccountId: string;
+  amount: bigint;
+  currency: Currency;
+  status: TransferStatus;
+  createdAt: Date;
+}
+export interface IdempotencyDoc {
+  ownerId: string;
+  key: string;
+  requestHash: string;
+  transferId: string;
+}
+
+export interface Collections {
+  readonly accounts: Collection<AccountDoc>;
+  readonly ledgerEntries: Collection<LedgerEntryDoc>;
+  readonly transfers: Collection<TransferDoc>;
+  readonly idempotency: Collection<IdempotencyDoc>;
+}
+
+export const collectionsOf = (db: Db): Collections => ({
+  accounts: db.collection<AccountDoc>('accounts'),
+  ledgerEntries: db.collection<LedgerEntryDoc>('ledger_entries'),
+  transfers: db.collection<TransferDoc>('transfers'),
+  idempotency: db.collection<IdempotencyDoc>('idempotency_keys'),
+});
