@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+set -e
+npm run --silent typecheck && npm run --silent lint && npm run --silent format:check && npm run --silent arch
