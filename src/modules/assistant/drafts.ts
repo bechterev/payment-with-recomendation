@@ -1,0 +1,97 @@
+import type { Clock } from '../../shared/clock.js';
+import type { Money } from '../../shared/money.js';
+import {
+  CurrencyMismatchError,
+  type AccountService,
+  type TransferResult,
+  type TransferService,
+} from '../transfers/index.js';
+import { DraftExpiredError, DraftNotFoundError, InvalidDraftError } from './errors.js';
+
+/**
+ * A prepared transfer awaiting the user's decision. The assistant can only CREATE drafts;
+ * moving money happens in `DraftService.confirm`, called by the user's own request, never by the model.
+ */
+export interface Draft {
+  readonly id: string;
+  readonly userId: string;
+  readonly fromAccountId: string;
+  readonly toAccountId: string;
+  readonly amount: Money;
+  readonly createdAt: Date;
+  readonly expiresAt: Date;
+  readonly status: 'pending' | 'confirmed';
+  readonly transferId?: string;
+}
+
+export interface DraftStore {
+  insert(draft: Draft): Promise<void>;
+  get(id: string): Promise<Draft | undefined>;
+  /** Idempotent. */
+  markConfirmed(id: string, transferId: string): Promise<void>;
+}
+
+export interface DraftInput {
+  readonly fromAccountId: string;
+  readonly toAccountId: string;
+  readonly amount: Money;
+}
+
+export interface DraftDeps {
+  readonly store: DraftStore;
+  readonly accounts: AccountService;
+  readonly transfers: TransferService;
+  readonly clock: Clock;
+  readonly newId: () => string;
+  readonly ttlMs: number;
+}
+
+export class DraftService {
+  constructor(private readonly deps: DraftDeps) {}
+
+  async create(
+    userId: string,
+    input: DraftInput,
+  ): Promise<{ draft: Draft; insufficientFunds: boolean }> {
+    // Throws AccountNotFoundError for a missing or foreign source account.
+    const from = await this.deps.accounts.get(userId, input.fromAccountId);
+    if (input.fromAccountId === input.toAccountId) {
+      throw new InvalidDraftError('source and destination are the same account');
+    }
+    if (from.currency !== input.amount.currency) {
+      throw new CurrencyMismatchError(`amount must be in ${from.currency}`);
+    }
+    const createdAt = this.deps.clock.now();
+    const draft: Draft = {
+      id: this.deps.newId(),
+      userId,
+      fromAccountId: input.fromAccountId,
+      toAccountId: input.toAccountId,
+      amount: input.amount,
+      createdAt,
+      expiresAt: new Date(createdAt.getTime() + this.deps.ttlMs),
+      status: 'pending',
+    };
+    await this.deps.store.insert(draft);
+    return { draft, insufficientFunds: from.balance < input.amount.amount };
+  }
+
+  async confirm(userId: string, draftId: string): Promise<TransferResult> {
+    const draft = await this.deps.store.get(draftId);
+    // Same error for "missing" and "not yours".
+    if (!draft || draft.userId !== userId) throw new DraftNotFoundError();
+    if (draft.status === 'pending' && this.deps.clock.now().getTime() > draft.expiresAt.getTime()) {
+      throw new DraftExpiredError();
+    }
+    // The draft id is the idempotency key: a double click or a retry replays instead of paying twice.
+    const result = await this.deps.transfers.execute({
+      ownerId: userId,
+      idempotencyKey: `draft:${draft.id}`,
+      fromAccountId: draft.fromAccountId,
+      toAccountId: draft.toAccountId,
+      amount: draft.amount,
+    });
+    await this.deps.store.markConfirmed(draft.id, result.transfer.id);
+    return result;
+  }
+}

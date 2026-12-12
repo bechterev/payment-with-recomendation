@@ -11,3 +11,9 @@ export { ACCOUNT_REPOSITORY, UNIT_OF_WORK } from './tokens.js';
 export { TransfersModule } from './transfers.module.js';
 export { MongoPersistenceModule } from './mongo/persistence.module.js';
 export { PspConfigModule } from './psp-config.module.js';
+export { AccountService } from './account-service.js';
+export { HistoryService } from './history-service.js';
+export type { HistoryItem, HistoryPage } from './history-service.js';
+export type { AccountView, HistoryCursor } from './ports.js';
+/** Test double for other modules' tests (serialised in-memory transactions). Never use in production wiring. */
+export { InMemoryStore } from './testing/in-memory.js';

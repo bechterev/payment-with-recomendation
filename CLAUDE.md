@@ -30,7 +30,8 @@ A learning project, but run by production rules: money must never be lost or dup
 11. Tests must not depend on ordering that has a random tiebreaker (UUID ids) or on wall-clock time: use a deterministic clock or compare without order.
 12. Webhooks: verify the HMAC over the raw bytes and the timestamp window BEFORE parsing anything; the provider event id is the idempotency key; owner ids starting with `system:` are internal and must never come from a caller. See `docs/adr/0004-psp-webhook-topups.md`.
 13. Paginated reads use keyset cursors with a unique tiebreaker (never offset); fetch `limit + 1` to detect the next page; cursors are decoded strictly. See `docs/adr/0005-account-history.md`.
-14. Never touch `.env*` or commit secrets; the model name and API key come from the environment.
+14. Assistant: the model never executes anything that moves money (only `draft_transfer`; confirmation is a separate user request). `userId` comes from the server and never appears in a tool schema. Every model response is validated; every run is bounded by limits. Business code depends on the `LanguageModel` port, never on a vendor SDK. Tests use `ScriptedModel`. See `docs/adr/0006-assistant-core.md`.
+15. Never touch `.env*` or commit secrets; the model name and API key come from the environment.
 
 ## Workflow
 
