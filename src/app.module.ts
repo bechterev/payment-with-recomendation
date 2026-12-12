@@ -1,6 +1,11 @@
 import { Module, type DynamicModule } from '@nestjs/common';
 import type { AppConfig } from './config.js';
 import {
+  AssistantModule,
+  AssistantMongoModule,
+  LanguageModelModule,
+} from './modules/assistant/index.js';
+import {
   MongoPersistenceModule,
   PspConfigModule,
   TransfersModule,
@@ -15,6 +20,14 @@ export class AppModule {
         MongoPersistenceModule.forRoot({ uri: config.mongoUri, dbName: config.mongoDb }),
         PspConfigModule.forRoot(config.pspWebhookSecret),
         TransfersModule,
+        // The assistant (and its routes) exists only when a model is configured.
+        ...(config.assistant.model === undefined
+          ? []
+          : [
+              AssistantMongoModule.forRoot(config.mongoDb),
+              LanguageModelModule.forRoot(config.assistant.model),
+              AssistantModule.register(config.assistant.options),
+            ]),
       ],
     };
   }

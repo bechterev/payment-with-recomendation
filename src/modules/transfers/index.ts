@@ -7,13 +7,20 @@ export {
 export type { AccountRecord, IdempotencyRecord, TransferRecord, Tx, UnitOfWork } from './ports.js';
 export { TransferService } from './transfer-service.js';
 export type { TransferCommand, TransferDeps, TransferResult } from './transfer-service.js';
-export { ACCOUNT_REPOSITORY, UNIT_OF_WORK } from './tokens.js';
+export { ACCOUNT_REPOSITORY, MONGO_CLIENT, TRANSFER_HISTORY, UNIT_OF_WORK } from './tokens.js';
 export { TransfersModule } from './transfers.module.js';
 export { MongoPersistenceModule } from './mongo/persistence.module.js';
 export { PspConfigModule } from './psp-config.module.js';
 export { AccountService } from './account-service.js';
 export { HistoryService } from './history-service.js';
 export type { HistoryItem, HistoryPage } from './history-service.js';
-export type { AccountView, HistoryCursor } from './ports.js';
+export type {
+  AccountRepository,
+  AccountView,
+  HistoryCursor,
+  TransferHistoryRepository,
+} from './ports.js';
+export { DomainExceptionFilter } from './http/domain-exception.filter.js';
 /** Test double for other modules' tests (serialised in-memory transactions). Never use in production wiring. */
 export { InMemoryStore } from './testing/in-memory.js';
+export { createMongoClient } from './mongo/client.js';

@@ -44,6 +44,27 @@ curl -X POST localhost:3000/webhooks/psp -H 'content-type: application/json' \
 
 `x-user-id` is a learning stand-in for real auth (see ADR 0002).
 
+## Assistant (off by default)
+
+An AI assistant that answers questions about the user's accounts and history, and can **prepare** a transfer draft. It can never move money: the user confirms a draft with a separate request (see ADR 0006-0008). It is enabled by choosing a model:
+
+| Variable                                                    | Meaning                                                            |
+| ----------------------------------------------------------- | ------------------------------------------------------------------ |
+| `ASSISTANT_PROVIDER`                                        | `disabled` (default), `openai-compatible`, `anthropic`, `http`     |
+| `ASSISTANT_MODEL`                                           | model name (not used by `http`)                                    |
+| `ASSISTANT_BASE_URL`                                        | server URL (`http` = full endpoint URL)                            |
+| `ASSISTANT_API_KEY`                                         | optional for local servers; never over plain http to a remote host |
+| `ASSISTANT_ANTHROPIC_VERSION`                               | override of the `anthropic-version` header                         |
+| `ASSISTANT_REQUESTS_PER_MINUTE`, `ASSISTANT_TOKENS_PER_DAY` | per-user limits (10 and 100000)                                    |
+
+Local model with Ollama:
+
+```
+ASSISTANT_PROVIDER=openai-compatible ASSISTANT_BASE_URL=http://localhost:11434/v1 ASSISTANT_MODEL=llama3.1 npm run start
+```
+
+Your own microservice: see the contract in `docs/adr/0008-model-adapters.md`. Live calls to providers are not covered by automated tests yet.
+
 ## Tests
 
 - `npm run check` — fast gate, no database needed.

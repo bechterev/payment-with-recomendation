@@ -11,6 +11,7 @@ import {
 import {
   Agent,
   DEFAULT_LIMITS,
+  EMPTY_REPLY,
   STOP_MESSAGES,
   SYSTEM_PROMPT,
   type AgentLimits,
@@ -127,6 +128,16 @@ beforeEach(() => {
 });
 
 describe('plain answers', () => {
+  it.each(['', '   \n'])(
+    'replaces an empty model answer (%j) with a fixed message',
+    async (text) => {
+      const { agent } = agentWith([say(text)]);
+
+      const result = await ask(agent);
+
+      expect(result).toMatchObject({ status: 'completed', reply: EMPTY_REPLY });
+    },
+  );
   it('returns the model’s text and accounts for usage', async () => {
     const { agent, model } = agentWith([say('Hello!')]);
 

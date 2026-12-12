@@ -1,0 +1,64 @@
+import { Module, type DynamicModule } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { describe, expect, it } from 'vitest';
+import {
+  ACCOUNT_REPOSITORY,
+  InMemoryStore,
+  TRANSFER_HISTORY,
+  UNIT_OF_WORK,
+} from '../transfers/index.js';
+import { AssistantModule } from './assistant.module.js';
+import { DEFAULT_ASSISTANT_OPTIONS, type AssistantOptions } from './options.js';
+import { InMemoryCounterStore } from './testing/in-memory-counters.js';
+import { InMemoryDraftStore } from './testing/in-memory-drafts.js';
+import { ScriptedModel } from './testing/scripted-model.js';
+import { ASSISTANT_OPTIONS, COUNTER_STORE, DRAFT_STORE, LANGUAGE_MODEL } from './tokens.js';
+
+@Module({})
+class StoresModule {}
+
+const optionsOf = async (
+  module: DynamicModule | typeof AssistantModule,
+): Promise<AssistantOptions> => {
+  const store = new InMemoryStore();
+  const stores: DynamicModule = {
+    module: StoresModule,
+    global: true,
+    providers: [
+      { provide: UNIT_OF_WORK, useValue: store.uow },
+      { provide: ACCOUNT_REPOSITORY, useValue: store.accounts },
+      { provide: TRANSFER_HISTORY, useValue: store.history },
+      { provide: DRAFT_STORE, useValue: new InMemoryDraftStore() },
+      { provide: COUNTER_STORE, useValue: new InMemoryCounterStore() },
+      { provide: LANGUAGE_MODEL, useValue: new ScriptedModel([]) },
+    ],
+    exports: [
+      UNIT_OF_WORK,
+      ACCOUNT_REPOSITORY,
+      TRANSFER_HISTORY,
+      DRAFT_STORE,
+      COUNTER_STORE,
+      LANGUAGE_MODEL,
+    ],
+  };
+  const ref = await Test.createTestingModule({ imports: [stores, module] }).compile();
+  const options = ref.get<AssistantOptions>(ASSISTANT_OPTIONS, { strict: false });
+  await ref.close();
+  return options;
+};
+
+describe('AssistantModule.register', () => {
+  it('uses the defaults when nothing is configured', async () => {
+    expect(await optionsOf(AssistantModule.register({}))).toEqual(DEFAULT_ASSISTANT_OPTIONS);
+  });
+  it('overrides only what is configured', async () => {
+    expect(await optionsOf(AssistantModule.register({ requestsPerMinute: 3 }))).toEqual({
+      ...DEFAULT_ASSISTANT_OPTIONS,
+      requestsPerMinute: 3,
+    });
+    expect(await optionsOf(AssistantModule.register({ tokensPerDay: 9000 }))).toEqual({
+      ...DEFAULT_ASSISTANT_OPTIONS,
+      tokensPerDay: 9000,
+    });
+  });
+});

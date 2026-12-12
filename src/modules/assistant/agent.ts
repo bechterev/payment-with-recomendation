@@ -75,6 +75,9 @@ export const STOP_MESSAGES: Record<StopReason, string> = {
   model_invalid_response: 'The assistant returned something I could not use. Please try again.',
 };
 
+/** Shown when the model finished without saying anything (some local models do). */
+export const EMPTY_REPLY = 'I have no answer for that. Please try rephrasing your question.';
+
 export interface HistoryMessage {
   readonly role: 'user' | 'assistant';
   readonly content: string;
@@ -263,7 +266,7 @@ export class Agent {
         return {
           status: 'completed',
           reason: undefined,
-          reply: response.content,
+          reply: response.content.trim() === '' ? EMPTY_REPLY : response.content,
           drafts,
           usage,
           trace,
