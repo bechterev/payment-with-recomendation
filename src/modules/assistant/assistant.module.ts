@@ -125,9 +125,7 @@ import { UsageLimiter, type CounterStore } from './usage-limiter.js';
 })
 export class AssistantModule {
   /** Same module with configured limits; unset values keep their defaults. */
-  static register(
-    overrides: Partial<Pick<AssistantOptions, 'requestsPerMinute' | 'tokensPerDay'>>,
-  ): DynamicModule {
+  static register(overrides: Partial<AssistantOptions>): DynamicModule {
     return {
       module: AssistantModule,
       providers: [

@@ -1,5 +1,10 @@
 import { z } from 'zod';
-import type { ModelConfig } from './modules/assistant/index.js';
+import {
+  DEFAULT_ASSISTANT_OPTIONS,
+  DEFAULT_LIMITS,
+  type AgentLimits,
+  type ModelConfig,
+} from './modules/assistant/index.js';
 
 /** docker-compose style `VAR=` means "not set". */
 const optional = <T extends z.ZodType>(schema: T): z.ZodType<z.output<T> | undefined> =>
@@ -18,6 +23,16 @@ const envSchema = z.object({
   ASSISTANT_ANTHROPIC_VERSION: optional(z.string().min(1)),
   ASSISTANT_REQUESTS_PER_MINUTE: optional(positiveInt),
   ASSISTANT_TOKENS_PER_DAY: optional(positiveInt),
+  ASSISTANT_DRAFT_TTL_SECONDS: optional(positiveInt),
+  ASSISTANT_MAX_STEPS: optional(positiveInt),
+  ASSISTANT_MAX_TOOL_CALLS: optional(positiveInt),
+  ASSISTANT_MAX_DUPLICATE_CALLS: optional(positiveInt),
+  ASSISTANT_MAX_INPUT_TOKENS: optional(positiveInt),
+  ASSISTANT_MAX_OUTPUT_TOKENS: optional(positiveInt),
+  ASSISTANT_MAX_TOTAL_TOKENS: optional(positiveInt),
+  ASSISTANT_TOOL_TIMEOUT_MS: optional(positiveInt),
+  ASSISTANT_MODEL_TIMEOUT_MS: optional(positiveInt),
+  ASSISTANT_MAX_TOOL_RESULT_CHARS: optional(positiveInt),
 });
 type Env = z.output<typeof envSchema>;
 
@@ -29,9 +44,50 @@ export interface AppConfig {
   readonly assistant: {
     /** Undefined = the assistant is switched off and its routes do not exist. */
     readonly model: ModelConfig | undefined;
-    readonly options: { readonly requestsPerMinute?: number; readonly tokensPerDay?: number };
+    readonly options: {
+      readonly requestsPerMinute?: number;
+      readonly tokensPerDay?: number;
+      readonly draftTtlMs?: number;
+      readonly limits?: Partial<AgentLimits>;
+    };
   };
 }
+
+const LIMIT_VARIABLES = {
+  maxSteps: 'ASSISTANT_MAX_STEPS',
+  maxToolCalls: 'ASSISTANT_MAX_TOOL_CALLS',
+  maxDuplicateCalls: 'ASSISTANT_MAX_DUPLICATE_CALLS',
+  maxInputTokens: 'ASSISTANT_MAX_INPUT_TOKENS',
+  maxOutputTokens: 'ASSISTANT_MAX_OUTPUT_TOKENS',
+  maxTotalTokens: 'ASSISTANT_MAX_TOTAL_TOKENS',
+  toolTimeoutMs: 'ASSISTANT_TOOL_TIMEOUT_MS',
+  modelTimeoutMs: 'ASSISTANT_MODEL_TIMEOUT_MS',
+  maxToolResultChars: 'ASSISTANT_MAX_TOOL_RESULT_CHARS',
+} as const satisfies Record<keyof AgentLimits, keyof Env>;
+
+const buildLimits = (env: Env): Partial<AgentLimits> => {
+  const limits: { -readonly [K in keyof AgentLimits]?: number } = {};
+  for (const key of Object.keys(LIMIT_VARIABLES) as (keyof AgentLimits)[]) {
+    const value = env[LIMIT_VARIABLES[key]];
+    if (value !== undefined) limits[key] = value;
+  }
+  return limits;
+};
+
+/** Settings that contradict each other would make every request fail or the daily budget meaningless. */
+const checkConsistency = (env: Env, limits: Partial<AgentLimits>, problems: string[]): void => {
+  const total = limits.maxTotalTokens ?? DEFAULT_LIMITS.maxTotalTokens;
+  const output = limits.maxOutputTokens ?? DEFAULT_LIMITS.maxOutputTokens;
+  const input = limits.maxInputTokens ?? DEFAULT_LIMITS.maxInputTokens;
+  const perDay = env.ASSISTANT_TOKENS_PER_DAY ?? DEFAULT_ASSISTANT_OPTIONS.tokensPerDay;
+  if (output > total)
+    problems.push('ASSISTANT_MAX_OUTPUT_TOKENS: must not exceed ASSISTANT_MAX_TOTAL_TOKENS');
+  if (input > total)
+    problems.push('ASSISTANT_MAX_INPUT_TOKENS: must not exceed ASSISTANT_MAX_TOTAL_TOKENS');
+  // Each request reserves its whole budget up front (ADR 0007): a smaller day could never serve one.
+  if (perDay < total)
+    problems.push('ASSISTANT_TOKENS_PER_DAY: must be at least ASSISTANT_MAX_TOTAL_TOKENS');
+};
 
 const isLocalHost = (host: string): boolean =>
   host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host.endsWith('.localhost');
@@ -101,6 +157,8 @@ export const loadConfig = (env: Readonly<Record<string, string | undefined>>): A
   const data = parsed.data;
   const problems: string[] = [];
   const model = buildModel(data, problems);
+  const limits = buildLimits(data);
+  checkConsistency(data, limits, problems);
   if (problems.length > 0) throw new Error(`Invalid environment: ${problems.join('; ')}`);
   return {
     port: data.PORT,
@@ -116,6 +174,10 @@ export const loadConfig = (env: Readonly<Record<string, string | undefined>>): A
         ...(data.ASSISTANT_TOKENS_PER_DAY === undefined
           ? {}
           : { tokensPerDay: data.ASSISTANT_TOKENS_PER_DAY }),
+        ...(data.ASSISTANT_DRAFT_TTL_SECONDS === undefined
+          ? {}
+          : { draftTtlMs: data.ASSISTANT_DRAFT_TTL_SECONDS * 1000 }),
+        ...(Object.keys(limits).length === 0 ? {} : { limits }),
       },
     },
   };

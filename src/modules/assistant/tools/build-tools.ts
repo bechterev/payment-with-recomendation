@@ -55,7 +55,7 @@ export const buildTools = (deps: ToolDeps): Tool[] => {
     defineTool({
       name: 'list_accounts',
       description:
-        "List the user's own accounts with their current balances (amounts in minor units).",
+        "List the user's own accounts with their current balances. Amounts are integers in minor units: 10000 EUR-minor = 100.00 EUR.",
       effect: 'read',
       input: z.strictObject({}),
       run: async (ctx) => ({ accounts: (await deps.accounts.list(ctx.userId)).map(accountOut) }),

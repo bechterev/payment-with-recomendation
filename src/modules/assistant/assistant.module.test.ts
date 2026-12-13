@@ -61,4 +61,15 @@ describe('AssistantModule.register', () => {
       tokensPerDay: 9000,
     });
   });
+  it('passes agent limits and the draft lifetime through', async () => {
+    const options = await optionsOf(
+      AssistantModule.register({ limits: { maxSteps: 2 }, draftTtlMs: 5000 }),
+    );
+
+    expect(options).toEqual({
+      ...DEFAULT_ASSISTANT_OPTIONS,
+      limits: { maxSteps: 2 },
+      draftTtlMs: 5000,
+    });
+  });
 });

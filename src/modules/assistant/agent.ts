@@ -78,6 +78,15 @@ export const STOP_MESSAGES: Record<StopReason, string> = {
 /** Shown when the model finished without saying anything (some local models do). */
 export const EMPTY_REPLY = 'I have no answer for that. Please try rephrasing your question.';
 
+const finalReply = (content: string, drafts: readonly Draft[]): string => {
+  if (content.trim() !== '') return content;
+  return drafts.length > 0 ? DRAFT_READY_REPLY : EMPTY_REPLY;
+};
+
+/** Shown when the model prepared a draft but wrote no text: the user must still know to confirm it. */
+export const DRAFT_READY_REPLY =
+  'I prepared a transfer draft. Check the details and confirm it if they are right; nothing has been sent yet.';
+
 export interface HistoryMessage {
   readonly role: 'user' | 'assistant';
   readonly content: string;
@@ -266,7 +275,7 @@ export class Agent {
         return {
           status: 'completed',
           reason: undefined,
-          reply: response.content.trim() === '' ? EMPTY_REPLY : response.content,
+          reply: finalReply(response.content, drafts),
           drafts,
           usage,
           trace,

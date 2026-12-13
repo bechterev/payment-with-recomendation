@@ -1,8 +1,8 @@
 import type { Server } from 'node:http';
-import { Module, type DynamicModule, type INestApplication } from '@nestjs/common';
+import { Logger, Module, type DynamicModule, type INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   ACCOUNT_REPOSITORY,
   InMemoryStore,
@@ -125,6 +125,45 @@ describe('POST /assistant/messages', () => {
       reply: 'You have 10 EUR.',
       drafts: [],
       usage: { totalTokens: 120 },
+    });
+  });
+  describe('run log', () => {
+    it('records which tools ran and how, without user text, arguments or results', async () => {
+      const lines: string[] = [];
+      vi.spyOn(Logger.prototype, 'log').mockImplementation((line: unknown) => {
+        lines.push(String(line));
+      });
+      const r = await start([
+        callTools(call('c1', 'list_accounts', {})),
+        callTools(call('c2', 'draft_transfer', { toAccountId: 'SECRET-ARGUMENT' })),
+        say(''),
+      ]);
+
+      await chat(r, 'alice', { message: 'my private question' });
+
+      const line = lines.find((l) => l.includes('assistant run')) ?? '';
+      expect(line).toContain('user=alice');
+      expect(line).toContain('status=completed');
+      expect(line).toContain('list_accounts:ok');
+      expect(line).toMatch(/draft_transfer:error/);
+      expect(line).toMatch(/tokens=\d+\/\d+/);
+      expect(line).not.toContain('SECRET-ARGUMENT');
+      expect(line).not.toContain('private question');
+      vi.restoreAllMocks();
+    });
+    it('records why a run was stopped', async () => {
+      const lines: string[] = [];
+      vi.spyOn(Logger.prototype, 'log').mockImplementation((line: unknown) => {
+        lines.push(String(line));
+      });
+      const r = await start([callTools(call('c1', 'list_accounts', {})), say('unreachable')], {
+        limits: { maxSteps: 1 },
+      });
+
+      await chat(r, 'alice');
+
+      expect(lines.join('\n')).toMatch(/status=stopped reason=\w+/);
+      vi.restoreAllMocks();
     });
   });
   it('requires a user and refuses internal identities', async () => {

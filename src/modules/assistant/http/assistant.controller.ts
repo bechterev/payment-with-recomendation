@@ -5,6 +5,7 @@ import {
   HttpCode,
   HttpException,
   Inject,
+  Logger,
   Param,
   Post,
   Res,
@@ -48,6 +49,8 @@ const isServiceFailure = (result: AgentResult): boolean =>
 @Controller()
 @UseGuards(FakeAuthGuard)
 export class AssistantController {
+  private readonly logger = new Logger('Assistant');
+
   constructor(
     @Inject(Agent) private readonly agent: Agent,
     @Inject(UsageLimiter) private readonly limiter: UsageLimiter,
@@ -85,6 +88,7 @@ export class AssistantController {
     });
     const totalTokens = result.usage.inputTokens + result.usage.outputTokens;
     await acquired.permit.settle(totalTokens);
+    this.logRun(userId, result);
 
     if (isServiceFailure(result)) {
       throw new ServiceUnavailableException({
@@ -100,6 +104,22 @@ export class AssistantController {
       drafts: result.drafts.map(toDraftResponse),
       usage: { totalTokens },
     };
+  }
+
+  /**
+   * One line per run, for debugging models. Deliberately without the user's text, the model's text,
+   * tool arguments or results: those can hold personal or financial data.
+   */
+  private logRun(userId: string, result: AgentResult): void {
+    const tools = result.trace
+      .map((t) => `${t.tool}:${t.status}${t.code === undefined ? '' : `(${t.code})`}`)
+      .join(',');
+    this.logger.log(
+      `assistant run user=${userId} status=${result.status} reason=${result.reason ?? '-'} ` +
+        `drafts=${String(result.drafts.length)} modelCalls=${String(result.usage.modelCalls)} ` +
+        `tokens=${String(result.usage.inputTokens)}/${String(result.usage.outputTokens)} ` +
+        `tools=[${tools}]`,
+    );
   }
 
   /** The only way money moves on behalf of the assistant: the user's own request, never a tool. */

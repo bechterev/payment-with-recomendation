@@ -89,6 +89,74 @@ describe('loadConfig', () => {
           .options,
       ).toEqual({ requestsPerMinute: 5, tokensPerDay: 20000 });
     });
+    it('reads every agent limit and the draft lifetime', () => {
+      expect(
+        assistant({
+          ASSISTANT_MAX_STEPS: '4',
+          ASSISTANT_MAX_TOOL_CALLS: '5',
+          ASSISTANT_MAX_DUPLICATE_CALLS: '2',
+          ASSISTANT_MAX_INPUT_TOKENS: '3000',
+          ASSISTANT_MAX_OUTPUT_TOKENS: '400',
+          ASSISTANT_MAX_TOTAL_TOKENS: '4500',
+          ASSISTANT_TOOL_TIMEOUT_MS: '2000',
+          ASSISTANT_MODEL_TIMEOUT_MS: '60000',
+          ASSISTANT_MAX_TOOL_RESULT_CHARS: '3000',
+          ASSISTANT_DRAFT_TTL_SECONDS: '120',
+        }).options,
+      ).toEqual({
+        draftTtlMs: 120_000,
+        limits: {
+          maxSteps: 4,
+          maxToolCalls: 5,
+          maxDuplicateCalls: 2,
+          maxInputTokens: 3000,
+          maxOutputTokens: 400,
+          maxTotalTokens: 4500,
+          toolTimeoutMs: 2000,
+          modelTimeoutMs: 60_000,
+          maxToolResultChars: 3000,
+        },
+      });
+    });
+    it('sets only the limits that are given', () => {
+      expect(assistant({ ASSISTANT_MAX_STEPS: '3' }).options).toEqual({ limits: { maxSteps: 3 } });
+    });
+    it.each([
+      ['a zero step limit', { ASSISTANT_MAX_STEPS: '0' }, /ASSISTANT_MAX_STEPS/],
+      ['a fractional limit', { ASSISTANT_MAX_TOOL_CALLS: '2.5' }, /ASSISTANT_MAX_TOOL_CALLS/],
+      [
+        'text instead of a number',
+        { ASSISTANT_MODEL_TIMEOUT_MS: 'fast' },
+        /ASSISTANT_MODEL_TIMEOUT_MS/,
+      ],
+      [
+        'a zero draft lifetime',
+        { ASSISTANT_DRAFT_TTL_SECONDS: '0' },
+        /ASSISTANT_DRAFT_TTL_SECONDS/,
+      ],
+      [
+        'one reply bigger than the whole budget',
+        { ASSISTANT_MAX_OUTPUT_TOKENS: '6000' },
+        /ASSISTANT_MAX_OUTPUT_TOKENS.*ASSISTANT_MAX_TOTAL_TOKENS/,
+      ],
+      [
+        'a request larger than the whole budget',
+        { ASSISTANT_MAX_INPUT_TOKENS: '4000', ASSISTANT_MAX_TOTAL_TOKENS: '3000' },
+        /ASSISTANT_MAX_INPUT_TOKENS.*ASSISTANT_MAX_TOTAL_TOKENS/,
+      ],
+      [
+        'a daily budget smaller than one request',
+        { ASSISTANT_TOKENS_PER_DAY: '4000' },
+        /ASSISTANT_TOKENS_PER_DAY.*ASSISTANT_MAX_TOTAL_TOKENS/,
+      ],
+    ])('rejects %s', (_name, env, message) => {
+      expect(() => assistant(env)).toThrow(message);
+    });
+    it('accepts a daily budget exactly one request big', () => {
+      expect(assistant({ ASSISTANT_TOKENS_PER_DAY: '5000' }).options).toEqual({
+        tokensPerDay: 5000,
+      });
+    });
     it.each([
       ['an unknown provider', { ASSISTANT_PROVIDER: 'gpt' }, /ASSISTANT_PROVIDER/],
       [

@@ -44,6 +44,8 @@ curl -X POST localhost:3000/webhooks/psp -H 'content-type: application/json' \
 
 `x-user-id` is a learning stand-in for real auth (see ADR 0002).
 
+Environment: `npm run start` and `npm run dev` read a `.env` file in the project root if it exists (Node 22.9+; variables already set in the shell win over the file). Start from `.env.example`.
+
 ## Assistant (off by default)
 
 An AI assistant that answers questions about the user's accounts and history, and can **prepare** a transfer draft. It can never move money: the user confirms a draft with a separate request (see ADR 0006-0008). It is enabled by choosing a model:

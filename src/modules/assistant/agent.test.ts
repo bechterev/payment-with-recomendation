@@ -11,6 +11,7 @@ import {
 import {
   Agent,
   DEFAULT_LIMITS,
+  DRAFT_READY_REPLY,
   EMPTY_REPLY,
   STOP_MESSAGES,
   SYSTEM_PROMPT,
@@ -285,6 +286,35 @@ describe('guard: repeated calls', () => {
     const result = await ask(agent);
 
     expect(result.drafts).toHaveLength(1);
+  });
+});
+
+describe('empty answer after preparing a draft', () => {
+  const args = { fromAccountId: 'wa', toAccountId: 'wb', amount: { value: '5', currency: 'EUR' } };
+  const seeded = (): InMemoryStore => {
+    const store = new InMemoryStore();
+    store.seed({ id: 'wa', ownerId: 'alice', kind: 'wallet', currency: 'EUR' }, 100n);
+    store.seed({ id: 'wb', ownerId: 'bob', kind: 'wallet', currency: 'EUR' }, 0n);
+    return store;
+  };
+
+  it('tells the user a draft is waiting for their confirmation', async () => {
+    const { agent } = agentWith([callTools(call('c1', 'draft_transfer', args)), say('')], {
+      tools: realTools(seeded()),
+    });
+
+    const result = await ask(agent);
+
+    expect(result.drafts).toHaveLength(1);
+    expect(result.reply).toBe(DRAFT_READY_REPLY);
+  });
+  it('keeps the model’s own words when it did answer', async () => {
+    const { agent } = agentWith(
+      [callTools(call('c1', 'draft_transfer', args)), say('Draft ready.')],
+      { tools: realTools(seeded()) },
+    );
+
+    expect((await ask(agent)).reply).toBe('Draft ready.');
   });
 });
 
