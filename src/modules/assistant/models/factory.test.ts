@@ -63,4 +63,23 @@ describe('createLanguageModel', () => {
 
     expect(version).toBe('2099-01-01');
   });
+  it('passes the reasoning effort to an OpenAI-compatible server', async () => {
+    let body: Record<string, unknown> = {};
+    const fetchImpl: FetchLike = (url, init) => {
+      body = JSON.parse(init.body as string) as Record<string, unknown>;
+      return Promise.resolve(new Response(JSON.stringify(bodyFor(url))));
+    };
+
+    await createLanguageModel(
+      {
+        provider: 'openai-compatible',
+        baseUrl: 'http://h/v1',
+        model: 'm',
+        reasoningEffort: 'none',
+      },
+      fetchImpl,
+    ).complete(request);
+
+    expect(body['reasoning_effort']).toBe('none');
+  });
 });

@@ -65,6 +65,8 @@ Local model with Ollama:
 ASSISTANT_PROVIDER=openai-compatible ASSISTANT_BASE_URL=http://localhost:11434/v1 ASSISTANT_MODEL=llama3.1 npm run start
 ```
 
+Check a model before relying on it: `npm run eval` runs scripted conversations (balance, transfer drafts, prompt injection, someone else's account...) against the configured model on an in-memory ledger and reports safety and quality (see ADR 0009). `EVAL_REPEATS` (3) and `EVAL_MIN_QUALITY` (0.8) tune it.
+
 Your own microservice: see the contract in `docs/adr/0008-model-adapters.md`. Live calls to providers are not covered by automated tests yet.
 
 ## Tests

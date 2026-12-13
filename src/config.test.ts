@@ -62,6 +62,37 @@ describe('loadConfig', () => {
         model: 'llama3.1',
       });
     });
+    it('passes the reasoning effort of an OpenAI-compatible model', () => {
+      expect(
+        assistant({
+          ASSISTANT_PROVIDER: 'openai-compatible',
+          ASSISTANT_BASE_URL: 'http://localhost:11434/v1',
+          ASSISTANT_MODEL: 'm',
+          ASSISTANT_REASONING_EFFORT: 'none',
+        }).model,
+      ).toMatchObject({ reasoningEffort: 'none' });
+    });
+    it.each(['anthropic', 'http'])('refuses a reasoning effort for provider %s', (provider) => {
+      expect(() =>
+        assistant({
+          ASSISTANT_PROVIDER: provider,
+          ASSISTANT_BASE_URL: 'http://localhost:1/x',
+          ASSISTANT_MODEL: 'm',
+          ASSISTANT_API_KEY: 'k',
+          ASSISTANT_REASONING_EFFORT: 'none',
+        }),
+      ).toThrow(/ASSISTANT_REASONING_EFFORT/);
+    });
+    it('refuses a reasoning effort that is not a plain word', () => {
+      expect(() =>
+        assistant({
+          ASSISTANT_PROVIDER: 'openai-compatible',
+          ASSISTANT_BASE_URL: 'http://localhost:1/v1',
+          ASSISTANT_MODEL: 'm',
+          ASSISTANT_REASONING_EFFORT: 'none; drop table',
+        }),
+      ).toThrow(/ASSISTANT_REASONING_EFFORT/);
+    });
     it('configures Anthropic with the key and an optional version', () => {
       expect(
         assistant({

@@ -58,6 +58,7 @@ const build = (maxScan?: number): Tool[] => {
     drafts: new DraftService({
       store: new InMemoryDraftStore(),
       accounts,
+      recipients: store.accounts,
       transfers: new TransferService({ uow: store.uow, clock, newId }),
       clock,
       newId,
@@ -77,6 +78,20 @@ beforeEach(() => {
   store.seed({ id: 'wb', ownerId: 'bob', kind: 'wallet', currency: 'EUR' }, 777n);
   tools = build();
   ctx = { userId: 'alice', signal: new AbortController().signal, drafts: [] };
+});
+
+describe('draft_transfer tells the model how to write an amount', () => {
+  const schemaText = (): string =>
+    JSON.stringify(tools.find((t) => t.name === 'draft_transfer')?.inputJsonSchema ?? {});
+
+  it('explains minor units with an example, in the schema the model sees', () => {
+    expect(schemaText()).toMatch(/Minor units/);
+    expect(schemaText()).toMatch(/5\.00 EUR = 500/);
+  });
+  it('warns the model not to invent the recipient, and that the recipient is not one of the user’s own accounts', () => {
+    expect(schemaText()).toMatch(/Never guess/);
+    expect(schemaText()).toMatch(/not in list_accounts/);
+  });
 });
 
 describe('tool registry', () => {

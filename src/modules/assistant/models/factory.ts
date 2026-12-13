@@ -11,6 +11,7 @@ export type ModelConfig =
       readonly baseUrl: string;
       readonly model: string;
       readonly apiKey?: string;
+      readonly reasoningEffort?: string;
     }
   | {
       readonly provider: 'anthropic';
@@ -34,6 +35,9 @@ export const createLanguageModel = (config: ModelConfig, fetchImpl?: FetchLike):
         baseUrl: config.baseUrl,
         model: config.model,
         ...(config.apiKey === undefined ? {} : { apiKey: config.apiKey }),
+        ...(config.reasoningEffort === undefined
+          ? {}
+          : { reasoningEffort: config.reasoningEffort }),
         ...fetchOption,
       });
     case 'anthropic':

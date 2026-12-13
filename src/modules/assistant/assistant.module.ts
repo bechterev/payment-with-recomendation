@@ -62,10 +62,18 @@ import { UsageLimiter, type CounterStore } from './usage-limiter.js';
     },
     {
       provide: DraftService,
-      inject: [DRAFT_STORE, AccountService, TransferService, ASSISTANT_CLOCK, ASSISTANT_OPTIONS],
+      inject: [
+        DRAFT_STORE,
+        AccountService,
+        ACCOUNT_REPOSITORY,
+        TransferService,
+        ASSISTANT_CLOCK,
+        ASSISTANT_OPTIONS,
+      ],
       useFactory: (
         store: DraftStore,
         accounts: AccountService,
+        recipients: AccountRepository,
         transfers: TransferService,
         clock: Clock,
         options: AssistantOptions,
@@ -73,6 +81,7 @@ import { UsageLimiter, type CounterStore } from './usage-limiter.js';
         new DraftService({
           store,
           accounts,
+          recipients,
           transfers,
           clock,
           newId: () => randomUUID(),

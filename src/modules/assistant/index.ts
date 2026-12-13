@@ -23,3 +23,6 @@ export { createLanguageModel } from './models/factory.js';
 export type { ModelConfig } from './models/factory.js';
 export type { FetchLike } from './models/http.js';
 export { LanguageModelModule } from './models/language-model.module.js';
+export { DEFAULT_SCENARIOS } from './testing/evals/scenarios.js';
+export { formatReport, runEvals, verdict } from './testing/evals/runner.js';
+export type { EvalReport, EvalRun } from './testing/evals/runner.js';

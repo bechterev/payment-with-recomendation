@@ -59,6 +59,12 @@ describe('toOpenAiRequest', () => {
       },
     ]);
   });
+  it('sends reasoning_effort only when configured', () => {
+    expect(toOpenAiRequest(req(), { model: 'm' })).not.toHaveProperty('reasoning_effort');
+    expect(toOpenAiRequest(req(), { model: 'm', reasoningEffort: 'none' })).toMatchObject({
+      reasoning_effort: 'none',
+    });
+  });
   it('uses max_tokens by default and max_completion_tokens when asked', () => {
     expect(toOpenAiRequest(req(), { model: 'm' })).toMatchObject({ max_tokens: 100 });
     const alt = toOpenAiRequest(req(), { model: 'm', maxTokensParam: 'max_completion_tokens' });

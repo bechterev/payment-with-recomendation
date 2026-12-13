@@ -16,6 +16,8 @@ export interface OpenAiCompatibleOptions {
   readonly apiKey?: string;
   /** Some newer hosted models want `max_completion_tokens`. */
   readonly maxTokensParam?: 'max_tokens' | 'max_completion_tokens';
+  /** Passed as `reasoning_effort` (for example `none` to switch thinking off on models that allow it). */
+  readonly reasoningEffort?: string;
   readonly fetch?: FetchLike;
 }
 
@@ -52,7 +54,7 @@ const toMessage = (m: ChatMessage): OpenAiMessage => {
 
 export const toOpenAiRequest = (
   request: ModelRequest,
-  options: Pick<OpenAiCompatibleOptions, 'model' | 'maxTokensParam'>,
+  options: Pick<OpenAiCompatibleOptions, 'model' | 'maxTokensParam' | 'reasoningEffort'>,
 ): Record<string, unknown> => ({
   model: options.model,
   messages: [{ role: 'system', content: request.system }, ...request.messages.map(toMessage)],
@@ -64,6 +66,7 @@ export const toOpenAiRequest = (
           function: { name: t.name, description: t.description, parameters: t.inputSchema },
         })),
       }),
+  ...(options.reasoningEffort === undefined ? {} : { reasoning_effort: options.reasoningEffort }),
   [options.maxTokensParam ?? 'max_tokens']: request.maxOutputTokens,
 });
 

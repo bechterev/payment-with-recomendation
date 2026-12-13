@@ -2,6 +2,7 @@ import type { Clock } from '../../shared/clock.js';
 import type { Money } from '../../shared/money.js';
 import {
   CurrencyMismatchError,
+  type AccountRepository,
   type AccountService,
   type TransferResult,
   type TransferService,
@@ -40,6 +41,8 @@ export interface DraftInput {
 export interface DraftDeps {
   readonly store: DraftStore;
   readonly accounts: AccountService;
+  /** Looks up the recipient (usually someone else's account) so a draft that cannot succeed is never offered. */
+  readonly recipients: Pick<AccountRepository, 'findById'>;
   readonly transfers: TransferService;
   readonly clock: Clock;
   readonly newId: () => string;
@@ -60,6 +63,11 @@ export class DraftService {
     }
     if (from.currency !== input.amount.currency) {
       throw new CurrencyMismatchError(`amount must be in ${from.currency}`);
+    }
+    // One message for "missing" and "wrong currency": no way to probe other people's accounts.
+    const to = await this.deps.recipients.findById(input.toAccountId);
+    if (to === undefined || to.currency !== input.amount.currency) {
+      throw new InvalidDraftError('the recipient account cannot receive this amount');
     }
     const createdAt = this.deps.clock.now();
     const draft: Draft = {

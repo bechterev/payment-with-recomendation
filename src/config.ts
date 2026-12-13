@@ -20,6 +20,7 @@ const envSchema = z.object({
   ASSISTANT_MODEL: optional(z.string().min(1)),
   ASSISTANT_BASE_URL: optional(z.string().min(1)),
   ASSISTANT_API_KEY: optional(z.string().min(1)),
+  ASSISTANT_REASONING_EFFORT: optional(z.string().regex(/^[a-z]{1,16}$/)),
   ASSISTANT_ANTHROPIC_VERSION: optional(z.string().min(1)),
   ASSISTANT_REQUESTS_PER_MINUTE: optional(positiveInt),
   ASSISTANT_TOKENS_PER_DAY: optional(positiveInt),
@@ -119,13 +120,26 @@ const buildModel = (env: Env, problems: string[]): ModelConfig | undefined => {
     return value !== undefined;
   };
   if (provider === undefined || provider === 'disabled') return undefined;
+  if (env.ASSISTANT_REASONING_EFFORT !== undefined && provider !== 'openai-compatible') {
+    problems.push(
+      'ASSISTANT_REASONING_EFFORT: only supported with ASSISTANT_PROVIDER=openai-compatible',
+    );
+  }
   const keyOption = apiKey === undefined ? {} : { apiKey };
   if (baseUrl !== undefined) checkUrl(baseUrl, apiKey !== undefined, problems);
   switch (provider) {
     case 'openai-compatible': {
       const ok = [need('ASSISTANT_BASE_URL', baseUrl), need('ASSISTANT_MODEL', model)];
       return ok.every(Boolean) && baseUrl !== undefined && model !== undefined
-        ? { provider, baseUrl, model, ...keyOption }
+        ? {
+            provider,
+            baseUrl,
+            model,
+            ...keyOption,
+            ...(env.ASSISTANT_REASONING_EFFORT === undefined
+              ? {}
+              : { reasoningEffort: env.ASSISTANT_REASONING_EFFORT }),
+          }
         : undefined;
     }
     case 'anthropic': {

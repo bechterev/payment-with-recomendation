@@ -28,7 +28,8 @@ const accountId = z.string().min(1).max(64);
 const amountSchema = z.strictObject({
   value: z
     .string()
-    .regex(/^[1-9]\d{0,17}$/, 'positive integer in minor units (cents), as a string'),
+    .regex(/^[1-9]\d{0,17}$/, 'positive integer in minor units (cents), as a string')
+    .describe('Minor units: 5.00 EUR = 500.'),
   currency: z.enum(['EUR', 'USD']),
 });
 
@@ -145,7 +146,7 @@ export const buildTools = (deps: ToolDeps): Tool[] => {
       effect: 'draft',
       input: z.strictObject({
         fromAccountId: accountId,
-        toAccountId: accountId,
+        toAccountId: accountId.describe('From the user, not in list_accounts. Never guess.'),
         amount: amountSchema,
       }),
       run: async (ctx, input) => {

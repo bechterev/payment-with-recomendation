@@ -12,6 +12,7 @@ import {
   Agent,
   DEFAULT_LIMITS,
   DRAFT_READY_REPLY,
+  ANSWER_NUDGE,
   EMPTY_REPLY,
   STOP_MESSAGES,
   SYSTEM_PROMPT,
@@ -289,6 +290,80 @@ describe('guard: repeated calls', () => {
   });
 });
 
+describe('empty answer after tool calls: one nudge to answer in words', () => {
+  it('asks once more, with the tool results still in the conversation, and uses the answer', async () => {
+    const { agent, model } = agentWith([
+      callTools(call('c1', 'echo', { n: 1 })),
+      say(''),
+      say('The answer is 1.'),
+    ]);
+
+    const result = await ask(agent);
+
+    expect(result).toMatchObject({ status: 'completed', reply: 'The answer is 1.' });
+    expect(result.usage.modelCalls).toBe(3);
+    const last = model.requests[2]?.messages.at(-1);
+    expect(last).toEqual({ role: 'user', content: ANSWER_NUDGE });
+    expect(toolMessages(model.requests[2] as ModelRequest)).toHaveLength(1);
+  });
+  it('asks only once: a second empty answer ends in the fixed fallback', async () => {
+    const { agent, model } = agentWith([
+      callTools(call('c1', 'echo', { n: 1 })),
+      say(''),
+      say('  '),
+    ]);
+
+    const result = await ask(agent);
+
+    expect(result.reply).toBe(EMPTY_REPLY);
+    expect(model.requests).toHaveLength(3);
+  });
+  it('does not ask when no tool was used', async () => {
+    const { agent, model } = agentWith([say('')]);
+
+    expect((await ask(agent)).reply).toBe(EMPTY_REPLY);
+    expect(model.requests).toHaveLength(1);
+  });
+  it('does not ask when the step limit leaves no room', async () => {
+    const { agent, model } = agentWith([callTools(call('c1', 'echo', { n: 1 })), say('')], {
+      limits: { maxSteps: 2 },
+    });
+
+    expect((await ask(agent)).reply).toBe(EMPTY_REPLY);
+    expect(model.requests).toHaveLength(2);
+  });
+  it('does not ask when the token budget is already used up', async () => {
+    const { agent, model } = agentWith([callTools(call('c1', 'echo', { n: 1 })), say('')], {
+      limits: { maxTotalTokens: 200 },
+      estimateTokens: () => 1,
+    });
+
+    const result = await ask(agent);
+
+    expect(result.reply).toBe(EMPTY_REPLY);
+    expect(model.requests).toHaveLength(2);
+  });
+  it('keeps the drafts prepared before the nudge', async () => {
+    const store = new InMemoryStore();
+    store.seed({ id: 'wa', ownerId: 'alice', kind: 'wallet', currency: 'EUR' }, 100n);
+    store.seed({ id: 'wb', ownerId: 'bob', kind: 'wallet', currency: 'EUR' }, 0n);
+    const args = {
+      fromAccountId: 'wa',
+      toAccountId: 'wb',
+      amount: { value: '5', currency: 'EUR' },
+    };
+    const { agent } = agentWith(
+      [callTools(call('c1', 'draft_transfer', args)), say(''), say('Draft ready, please confirm.')],
+      { tools: realTools(store) },
+    );
+
+    const result = await ask(agent);
+
+    expect(result.drafts).toHaveLength(1);
+    expect(result.reply).toBe('Draft ready, please confirm.');
+  });
+});
+
 describe('empty answer after preparing a draft', () => {
   const args = { fromAccountId: 'wa', toAccountId: 'wb', amount: { value: '5', currency: 'EUR' } };
   const seeded = (): InMemoryStore => {
@@ -299,7 +374,7 @@ describe('empty answer after preparing a draft', () => {
   };
 
   it('tells the user a draft is waiting for their confirmation', async () => {
-    const { agent } = agentWith([callTools(call('c1', 'draft_transfer', args)), say('')], {
+    const { agent } = agentWith([callTools(call('c1', 'draft_transfer', args)), say(''), say('')], {
       tools: realTools(seeded()),
     });
 
@@ -598,6 +673,7 @@ const realTools = (store: InMemoryStore): Tool[] => {
     drafts: new DraftService({
       store: new InMemoryDraftStore(),
       accounts,
+      recipients: store.accounts,
       transfers: new TransferService({ uow: store.uow, clock, newId }),
       clock,
       newId,

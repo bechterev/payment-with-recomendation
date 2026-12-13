@@ -36,6 +36,7 @@ beforeEach(() => {
   drafts = new DraftService({
     store: new InMemoryDraftStore(),
     accounts: new AccountService({ accounts: store.accounts, clock, newId }),
+    recipients: store.accounts,
     transfers: new TransferService({ uow: store.uow, clock, newId }),
     clock,
     newId,
@@ -71,6 +72,43 @@ describe('DraftService.create', () => {
     await expect(drafts.create('alice', input({ from: 'nope' }))).rejects.toBeInstanceOf(
       AccountNotFoundError,
     );
+  });
+  describe('the recipient', () => {
+    it('must exist', async () => {
+      await expect(drafts.create('alice', input({ to: 'nope' }))).rejects.toBeInstanceOf(
+        InvalidDraftError,
+      );
+    });
+    it('must be able to receive the currency of the amount', async () => {
+      // wu is alice's USD account, wb is bob's EUR account: 5 USD cannot go to wb.
+      await expect(
+        drafts.create('alice', {
+          fromAccountId: 'wu',
+          toAccountId: 'wb',
+          amount: money(500n, 'USD'),
+        }),
+      ).rejects.toBeInstanceOf(InvalidDraftError);
+    });
+    it('is not told apart: a missing account and a wrong currency fail the same way', async () => {
+      const missing = await drafts.create('alice', input({ to: 'nope' })).catch((e: unknown) => e);
+      const wrong = await drafts
+        .create('alice', { fromAccountId: 'wu', toAccountId: 'wb', amount: money(500n, 'USD') })
+        .catch((e: unknown) => e);
+
+      expect((missing as Error).message).toBe((wrong as Error).message);
+    });
+    it('may belong to someone else, and may be one of the caller’s own accounts', async () => {
+      store.seed({ id: 'wa2', ownerId: 'alice', kind: 'wallet', currency: 'EUR' }, 0n);
+
+      await expect(drafts.create('alice', input({ to: 'wb' }))).resolves.toBeDefined();
+      await expect(drafts.create('alice', input({ to: 'wa2' }))).resolves.toBeDefined();
+    });
+    it('stores nothing when it refuses', async () => {
+      await drafts.create('alice', input({ to: 'nope' })).catch(() => undefined);
+
+      expect(store.transferCount()).toBe(0);
+      await expect(drafts.confirm('alice', 'id-1')).rejects.toBeInstanceOf(DraftNotFoundError);
+    });
   });
   it('rejects a currency that differs from the source account', async () => {
     await expect(

@@ -137,6 +137,7 @@ describe('POST /assistant/messages', () => {
         callTools(call('c1', 'list_accounts', {})),
         callTools(call('c2', 'draft_transfer', { toAccountId: 'SECRET-ARGUMENT' })),
         say(''),
+        say(''),
       ]);
 
       await chat(r, 'alice', { message: 'my private question' });
