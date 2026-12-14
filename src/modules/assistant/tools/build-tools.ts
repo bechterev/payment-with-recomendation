@@ -1,12 +1,13 @@
 import { z } from 'zod';
 import type { Clock } from '../../../shared/clock.js';
 import { money } from '../../../shared/money.js';
-import type {
-  AccountService,
-  AccountView,
-  HistoryCursor,
-  HistoryItem,
-  HistoryService,
+import {
+  formatAccountNumber,
+  type AccountService,
+  type AccountView,
+  type HistoryCursor,
+  type HistoryItem,
+  type HistoryService,
 } from '../../transfers/index.js';
 import type { DraftService } from '../drafts.js';
 import { defineTool, type Tool } from './tool.js';
@@ -37,6 +38,7 @@ const accountOut = (a: AccountView): Record<string, unknown> => ({
   id: a.id,
   kind: a.kind,
   currency: a.currency,
+  ...(a.number === undefined ? {} : { number: formatAccountNumber(a.number) }),
   balance: { value: a.balance.toString(), currency: a.currency },
 });
 const itemOut = (i: HistoryItem): Record<string, unknown> => ({
@@ -146,18 +148,22 @@ export const buildTools = (deps: ToolDeps): Tool[] => {
       effect: 'draft',
       input: z.strictObject({
         fromAccountId: accountId,
-        toAccountId: accountId.describe('From the user, not in list_accounts. Never guess.'),
+        toAccountNumber: z
+          .string()
+          .max(40)
+          .describe('Recipient account number from the user. Never guess.'),
         amount: amountSchema,
       }),
       run: async (ctx, input) => {
         const { draft, insufficientFunds } = await deps.drafts.create(ctx.userId, {
           fromAccountId: input.fromAccountId,
-          toAccountId: input.toAccountId,
+          toAccountNumber: input.toAccountNumber,
           amount: money(BigInt(input.amount.value), input.amount.currency),
         });
         ctx.drafts.push(draft);
         return {
           draftId: draft.id,
+          recipientAccountNumber: formatAccountNumber(draft.toAccountNumber),
           status: 'awaiting_user_confirmation',
           expiresAt: draft.expiresAt.toISOString(),
           insufficientFunds,

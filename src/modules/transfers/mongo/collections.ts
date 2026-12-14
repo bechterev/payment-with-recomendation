@@ -7,6 +7,8 @@ export interface AccountDoc {
   ownerId: string;
   kind: AccountKind;
   currency: Currency;
+  /** Public account number; wallets only. Unique (partial index). */
+  number?: string;
   /** Cached balance in minor units; the conditional $inc on it is what prevents overdrafts. */
   balance: bigint;
   createdAt: Date;

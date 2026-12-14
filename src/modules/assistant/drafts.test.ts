@@ -11,6 +11,7 @@ import {
 import { DraftExpiredError, DraftNotFoundError, InvalidDraftError } from './errors.js';
 import { DraftService, type DraftInput } from './drafts.js';
 import { InMemoryDraftStore } from './testing/in-memory-drafts.js';
+import { N } from './testing/numbers.js';
 import { TestClock } from './testing/test-clock.js';
 
 const TTL = 10 * 60_000;
@@ -21,7 +22,7 @@ let n: number;
 
 const input = (over: Partial<{ from: string; to: string; cents: bigint }> = {}): DraftInput => ({
   fromAccountId: over.from ?? 'wa',
-  toAccountId: over.to ?? 'wb',
+  toAccountNumber: over.to ?? N.bob,
   amount: money(over.cents ?? 300n, 'EUR'),
 });
 
@@ -29,9 +30,15 @@ beforeEach(() => {
   n = 0;
   clock = new TestClock();
   store = new InMemoryStore();
-  store.seed({ id: 'wa', ownerId: 'alice', kind: 'wallet', currency: 'EUR' }, 1000n);
-  store.seed({ id: 'wb', ownerId: 'bob', kind: 'wallet', currency: 'EUR' }, 0n);
-  store.seed({ id: 'wu', ownerId: 'alice', kind: 'wallet', currency: 'USD' }, 0n);
+  store.seed(
+    { id: 'wa', ownerId: 'alice', kind: 'wallet', currency: 'EUR', number: N.alice },
+    1000n,
+  );
+  store.seed({ id: 'wb', ownerId: 'bob', kind: 'wallet', currency: 'EUR', number: N.bob }, 0n);
+  store.seed(
+    { id: 'wu', ownerId: 'alice', kind: 'wallet', currency: 'USD', number: N.aliceUsd },
+    0n,
+  );
   const newId = (): string => `id-${String((n += 1))}`;
   drafts = new DraftService({
     store: new InMemoryDraftStore(),
@@ -73,38 +80,78 @@ describe('DraftService.create', () => {
       AccountNotFoundError,
     );
   });
-  describe('the recipient', () => {
+  describe('the recipient, given by public account number', () => {
+    it('is found by the number, and the draft remembers both the number and the account', async () => {
+      const { draft } = await drafts.create('alice', input());
+
+      expect(draft).toMatchObject({ toAccountId: 'wb', toAccountNumber: N.bob });
+    });
+    it('can be typed the way people print numbers', async () => {
+      const { draft } = await drafts.create('alice', input({ to: ' 9999-9999-9951 ' }));
+
+      expect(draft).toMatchObject({ toAccountId: 'wb', toAccountNumber: N.bob });
+    });
+    it('must have valid check digits: a typo is refused before any lookup', async () => {
+      const error = await drafts.create('alice', input({ to: N.bobTypo })).catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(InvalidDraftError);
+      expect((error as Error).message).toMatch(/not a valid account number/);
+    });
+    it.each(['', 'bob', 'wb', '12345', 'DE89370400440532013000'])(
+      'refuses %j as a number',
+      async (to) => {
+        await expect(drafts.create('alice', input({ to }))).rejects.toBeInstanceOf(
+          InvalidDraftError,
+        );
+      },
+    );
     it('must exist', async () => {
-      await expect(drafts.create('alice', input({ to: 'nope' }))).rejects.toBeInstanceOf(
+      await expect(drafts.create('alice', input({ to: N.nobody }))).rejects.toBeInstanceOf(
         InvalidDraftError,
       );
     });
     it('must be able to receive the currency of the amount', async () => {
-      // wu is alice's USD account, wb is bob's EUR account: 5 USD cannot go to wb.
+      // aliceUsd is alice's USD account, bob's account is EUR: 5 USD cannot go there.
       await expect(
         drafts.create('alice', {
           fromAccountId: 'wu',
-          toAccountId: 'wb',
+          toAccountNumber: N.bob,
           amount: money(500n, 'USD'),
         }),
       ).rejects.toBeInstanceOf(InvalidDraftError);
     });
-    it('is not told apart: a missing account and a wrong currency fail the same way', async () => {
-      const missing = await drafts.create('alice', input({ to: 'nope' })).catch((e: unknown) => e);
+    it('is not told apart: an unknown number and a wrong currency fail the same way', async () => {
+      const missing = await drafts
+        .create('alice', input({ to: N.nobody }))
+        .catch((e: unknown) => e);
       const wrong = await drafts
-        .create('alice', { fromAccountId: 'wu', toAccountId: 'wb', amount: money(500n, 'USD') })
+        .create('alice', {
+          fromAccountId: 'wu',
+          toAccountNumber: N.bob,
+          amount: money(500n, 'USD'),
+        })
         .catch((e: unknown) => e);
 
       expect((missing as Error).message).toBe((wrong as Error).message);
     });
-    it('may belong to someone else, and may be one of the caller’s own accounts', async () => {
-      store.seed({ id: 'wa2', ownerId: 'alice', kind: 'wallet', currency: 'EUR' }, 0n);
+    it('may belong to someone else, and may be another of the caller’s own accounts', async () => {
+      store.seed(
+        { id: 'wa2', ownerId: 'alice', kind: 'wallet', currency: 'EUR', number: N.aliceTwo },
+        0n,
+      );
 
-      await expect(drafts.create('alice', input({ to: 'wb' }))).resolves.toBeDefined();
-      await expect(drafts.create('alice', input({ to: 'wa2' }))).resolves.toBeDefined();
+      await expect(drafts.create('alice', input({ to: N.bob }))).resolves.toBeDefined();
+      await expect(drafts.create('alice', input({ to: N.aliceTwo }))).resolves.toBeDefined();
+    });
+    it('cannot be an account without a public number (provider accounts)', async () => {
+      store.seed({ id: 'psp-EUR', ownerId: 'system:psp', kind: 'external', currency: 'EUR' }, 0n);
+
+      await expect(drafts.create('alice', input({ to: 'psp-EUR' }))).rejects.toBeInstanceOf(
+        InvalidDraftError,
+      );
     });
     it('stores nothing when it refuses', async () => {
-      await drafts.create('alice', input({ to: 'nope' })).catch(() => undefined);
+      await drafts.create('alice', input({ to: N.nobody })).catch(() => undefined);
 
       expect(store.transferCount()).toBe(0);
       await expect(drafts.confirm('alice', 'id-1')).rejects.toBeInstanceOf(DraftNotFoundError);
@@ -116,7 +163,7 @@ describe('DraftService.create', () => {
     ).rejects.toBeInstanceOf(CurrencyMismatchError);
   });
   it('rejects a transfer to the same account', async () => {
-    await expect(drafts.create('alice', input({ to: 'wa' }))).rejects.toBeInstanceOf(
+    await expect(drafts.create('alice', input({ to: N.alice }))).rejects.toBeInstanceOf(
       InvalidDraftError,
     );
   });

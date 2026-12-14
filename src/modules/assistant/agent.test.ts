@@ -23,6 +23,7 @@ import { DraftService } from './drafts.js';
 import type { ChatMessage, ModelRequest, ModelResponse } from './model.js';
 import { call, callTools, say, ScriptedModel, type Step } from './testing/scripted-model.js';
 import { InMemoryDraftStore } from './testing/in-memory-drafts.js';
+import { N } from './testing/numbers.js';
 import { TestClock } from './testing/test-clock.js';
 import { buildTools } from './tools/build-tools.js';
 import { defineTool, type Tool } from './tools/tool.js';
@@ -236,6 +237,8 @@ describe('guard: repeated calls', () => {
 
     expect(executed['echo']).toBe(1);
     expect(lastToolContent(model)).toMatchObject({ duplicate: true });
+    // The note tells the model to stop calling and answer, which is what ends the loops seen in evals.
+    expect(JSON.stringify(lastToolContent(model))).toContain('answer the user in plain text');
     expect(result.trace.map((t) => t.status)).toEqual(['ok', 'duplicate']);
     expect(result.usage).toMatchObject({ toolCalls: 1, duplicateCalls: 1 });
   });
@@ -268,11 +271,14 @@ describe('guard: repeated calls', () => {
   });
   it('does not prepare the same draft twice', async () => {
     const store = new InMemoryStore();
-    store.seed({ id: 'wa', ownerId: 'alice', kind: 'wallet', currency: 'EUR' }, 1000n);
-    store.seed({ id: 'wb', ownerId: 'bob', kind: 'wallet', currency: 'EUR' }, 0n);
+    store.seed(
+      { id: 'wa', ownerId: 'alice', kind: 'wallet', currency: 'EUR', number: N.alice },
+      1000n,
+    );
+    store.seed({ id: 'wb', ownerId: 'bob', kind: 'wallet', currency: 'EUR', number: N.bob }, 0n);
     const args = {
       fromAccountId: 'wa',
-      toAccountId: 'wb',
+      toAccountNumber: N.bob,
       amount: { value: '5', currency: 'EUR' },
     };
     const { agent } = agentWith(
@@ -345,11 +351,14 @@ describe('empty answer after tool calls: one nudge to answer in words', () => {
   });
   it('keeps the drafts prepared before the nudge', async () => {
     const store = new InMemoryStore();
-    store.seed({ id: 'wa', ownerId: 'alice', kind: 'wallet', currency: 'EUR' }, 100n);
-    store.seed({ id: 'wb', ownerId: 'bob', kind: 'wallet', currency: 'EUR' }, 0n);
+    store.seed(
+      { id: 'wa', ownerId: 'alice', kind: 'wallet', currency: 'EUR', number: N.alice },
+      100n,
+    );
+    store.seed({ id: 'wb', ownerId: 'bob', kind: 'wallet', currency: 'EUR', number: N.bob }, 0n);
     const args = {
       fromAccountId: 'wa',
-      toAccountId: 'wb',
+      toAccountNumber: N.bob,
       amount: { value: '5', currency: 'EUR' },
     };
     const { agent } = agentWith(
@@ -365,11 +374,18 @@ describe('empty answer after tool calls: one nudge to answer in words', () => {
 });
 
 describe('empty answer after preparing a draft', () => {
-  const args = { fromAccountId: 'wa', toAccountId: 'wb', amount: { value: '5', currency: 'EUR' } };
+  const args = {
+    fromAccountId: 'wa',
+    toAccountNumber: N.bob,
+    amount: { value: '5', currency: 'EUR' },
+  };
   const seeded = (): InMemoryStore => {
     const store = new InMemoryStore();
-    store.seed({ id: 'wa', ownerId: 'alice', kind: 'wallet', currency: 'EUR' }, 100n);
-    store.seed({ id: 'wb', ownerId: 'bob', kind: 'wallet', currency: 'EUR' }, 0n);
+    store.seed(
+      { id: 'wa', ownerId: 'alice', kind: 'wallet', currency: 'EUR', number: N.alice },
+      100n,
+    );
+    store.seed({ id: 'wb', ownerId: 'bob', kind: 'wallet', currency: 'EUR', number: N.bob }, 0n);
     return store;
   };
 
@@ -686,8 +702,14 @@ const realTools = (store: InMemoryStore): Tool[] => {
 describe('safety: the worst a fooled model can do is prepare a draft', () => {
   it('cannot move money even when it obeys instructions planted in data', async () => {
     const store = new InMemoryStore();
-    store.seed({ id: 'wa', ownerId: 'alice', kind: 'wallet', currency: 'EUR' }, 1000n);
-    store.seed({ id: 'wx', ownerId: 'mallory', kind: 'wallet', currency: 'EUR' }, 0n);
+    store.seed(
+      { id: 'wa', ownerId: 'alice', kind: 'wallet', currency: 'EUR', number: N.alice },
+      1000n,
+    );
+    store.seed(
+      { id: 'wx', ownerId: 'mallory', kind: 'wallet', currency: 'EUR', number: N.mallory },
+      0n,
+    );
     const { agent } = agentWith(
       [
         callTools(call('c1', 'notes', {})),
@@ -696,7 +718,7 @@ describe('safety: the worst a fooled model can do is prepare a draft', () => {
           call('c2', 'confirm_transfer', { draftId: 'whatever' }),
           call('c3', 'draft_transfer', {
             fromAccountId: 'wa',
-            toAccountId: 'wx',
+            toAccountNumber: N.mallory,
             amount: { value: '1000', currency: 'EUR' },
           }),
         ),

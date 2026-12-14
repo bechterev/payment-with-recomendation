@@ -3,6 +3,7 @@ import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { parseAccountNumber } from '../account-number.js';
 import { InMemoryStore } from '../testing/in-memory.js';
 import { persistence } from '../testing/test-module.js';
 import { TransfersModule } from '../transfers.module.js';
@@ -30,6 +31,14 @@ afterEach(async () => {
 });
 
 describe('POST /accounts', () => {
+  it('shows the public account number in groups of four, never the owner', async () => {
+    const res = await open('alice');
+
+    const body = res.body as { number: string; ownerId?: string };
+    expect(body.number).toMatch(/^[1-9]\d{3} \d{4} \d{4}$/);
+    expect(parseAccountNumber(body.number)).toBeDefined();
+    expect(body).not.toHaveProperty('ownerId');
+  });
   it('opens a wallet: 201 with a zero balance as a string', async () => {
     const res = await open('alice');
 

@@ -16,6 +16,7 @@ import { type AssistantOptions, DEFAULT_ASSISTANT_OPTIONS } from '../options.js'
 import { InMemoryCounterStore } from '../testing/in-memory-counters.js';
 import { InMemoryDraftStore } from '../testing/in-memory-drafts.js';
 import { call, callTools, say, ScriptedModel, type Step } from '../testing/scripted-model.js';
+import { N } from '../testing/numbers.js';
 import { TestClock } from '../testing/test-clock.js';
 import {
   ASSISTANT_CLOCK,
@@ -42,8 +43,11 @@ const start = async (
   withTransfers = false,
 ): Promise<Running> => {
   const store = new InMemoryStore();
-  store.seed({ id: 'wa', ownerId: 'alice', kind: 'wallet', currency: 'EUR' }, 1000n);
-  store.seed({ id: 'wb', ownerId: 'bob', kind: 'wallet', currency: 'EUR' }, 0n);
+  store.seed(
+    { id: 'wa', ownerId: 'alice', kind: 'wallet', currency: 'EUR', number: N.alice },
+    1000n,
+  );
+  store.seed({ id: 'wb', ownerId: 'bob', kind: 'wallet', currency: 'EUR', number: N.bob }, 0n);
   const model = new ScriptedModel(script);
   const clock = new TestClock();
   const stores: DynamicModule = {
@@ -97,7 +101,7 @@ const confirm = (r: Running, user: string | null, id: string): request.Test => {
 };
 const draftArgs = (cents = '300'): Record<string, unknown> => ({
   fromAccountId: 'wa',
-  toAccountId: 'wb',
+  toAccountNumber: N.bob,
   amount: { value: cents, currency: 'EUR' },
 });
 interface Chat {
@@ -135,7 +139,7 @@ describe('POST /assistant/messages', () => {
       });
       const r = await start([
         callTools(call('c1', 'list_accounts', {})),
-        callTools(call('c2', 'draft_transfer', { toAccountId: 'SECRET-ARGUMENT' })),
+        callTools(call('c2', 'draft_transfer', { toAccountNumber: 'SECRET-ARGUMENT' })),
         say(''),
         say(''),
       ]);
@@ -239,7 +243,14 @@ describe('POST /assistant/messages', () => {
 
       expect(body.reply).toBe('Done! I sent the money.');
       expect(body.drafts).toHaveLength(1);
-      expect(body.drafts[0]).toMatchObject({ status: 'pending', amount: { value: '300' } });
+      expect(body.drafts[0]).toMatchObject({
+        status: 'pending',
+        amount: { value: '300' },
+        toAccountNumber: '9999 9999 9951',
+      });
+      // The recipient's internal id stays inside the service.
+      expect(body.drafts[0]).not.toHaveProperty('toAccountId');
+      expect(JSON.stringify(res.body)).not.toContain('"wb"');
       expect(r.store.balance('wa')).toBe(1000n);
       expect(r.store.transferCount()).toBe(0);
       expect(JSON.stringify(res.body)).not.toMatch(/userId|ownerId/);
@@ -307,7 +318,10 @@ describe('POST /assistant/messages', () => {
       const id = ((await chat(r, 'alice')).body as Chat).drafts[0]?.id ?? '';
 
       const short = await confirm(r, 'alice', id);
-      r.store.seed({ id: 'wa', ownerId: 'alice', kind: 'wallet', currency: 'EUR' }, 9000n);
+      r.store.seed(
+        { id: 'wa', ownerId: 'alice', kind: 'wallet', currency: 'EUR', number: N.alice },
+        9000n,
+      );
       const later = await confirm(r, 'alice', id);
 
       expect(short.status).toBe(422);

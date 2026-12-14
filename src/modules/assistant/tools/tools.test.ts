@@ -9,7 +9,9 @@ import {
   type TransferRecord,
 } from '../../transfers/index.js';
 import { DraftService, type Draft } from '../drafts.js';
+import { InvalidDraftError } from '../errors.js';
 import { InMemoryDraftStore } from '../testing/in-memory-drafts.js';
+import { N } from '../testing/numbers.js';
 import { TestClock } from '../testing/test-clock.js';
 import { buildTools } from './build-tools.js';
 import type { Tool, ToolContext, ToolOutcome } from './tool.js';
@@ -73,9 +75,15 @@ beforeEach(() => {
   n = 0;
   clock = new TestClock();
   store = new InMemoryStore();
-  store.seed({ id: 'wa', ownerId: 'alice', kind: 'wallet', currency: 'EUR' }, 1000n);
-  store.seed({ id: 'wu', ownerId: 'alice', kind: 'wallet', currency: 'USD' }, 5n);
-  store.seed({ id: 'wb', ownerId: 'bob', kind: 'wallet', currency: 'EUR' }, 777n);
+  store.seed(
+    { id: 'wa', ownerId: 'alice', kind: 'wallet', currency: 'EUR', number: N.alice },
+    1000n,
+  );
+  store.seed(
+    { id: 'wu', ownerId: 'alice', kind: 'wallet', currency: 'USD', number: N.aliceUsd },
+    5n,
+  );
+  store.seed({ id: 'wb', ownerId: 'bob', kind: 'wallet', currency: 'EUR', number: N.bob }, 777n);
   tools = build();
   ctx = { userId: 'alice', signal: new AbortController().signal, drafts: [] };
 });
@@ -88,9 +96,9 @@ describe('draft_transfer tells the model how to write an amount', () => {
     expect(schemaText()).toMatch(/Minor units/);
     expect(schemaText()).toMatch(/5\.00 EUR = 500/);
   });
-  it('warns the model not to invent the recipient, and that the recipient is not one of the user’s own accounts', () => {
+  it('warns the model not to invent the recipient and asks for the account number', () => {
     expect(schemaText()).toMatch(/Never guess/);
-    expect(schemaText()).toMatch(/not in list_accounts/);
+    expect(schemaText()).toMatch(/account number/);
   });
 });
 
@@ -151,6 +159,14 @@ describe('list_accounts / get_account', () => {
       currency: 'EUR',
     });
     expect(JSON.stringify(out)).not.toMatch(/alice|bob|ownerId/);
+  });
+  it('shows the user’s own public numbers, so “what is my account number?” can be answered', async () => {
+    const out = await ok('list_accounts', {});
+    const accounts = out['accounts'] as { id: string; number?: string }[];
+
+    expect(accounts.find((a) => a.id === 'wa')?.number).toBe('1000 0000 0093');
+    expect(accounts.find((a) => a.id === 'wu')?.number).toBe('2000 0000 0088');
+    expect(JSON.stringify(out)).not.toContain(N.bob);
   });
   it('returns an own account and refuses someone else’s', async () => {
     expect(await ok('get_account', { accountId: 'wa' })).toMatchObject({ id: 'wa' });
@@ -251,7 +267,7 @@ describe('spending_summary (computed by the server, not by the model)', () => {
 describe('draft_transfer', () => {
   const args = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
     fromAccountId: 'wa',
-    toAccountId: 'wb',
+    toAccountNumber: N.bob,
     amount: { value: '300', currency: 'EUR' },
     ...over,
   });
@@ -259,7 +275,12 @@ describe('draft_transfer', () => {
   it('prepares a draft for the user and moves no money', async () => {
     const out = await ok('draft_transfer', args());
 
-    expect(out).toMatchObject({ status: 'awaiting_user_confirmation', insufficientFunds: false });
+    expect(out).toMatchObject({
+      status: 'awaiting_user_confirmation',
+      insufficientFunds: false,
+      recipientAccountNumber: '9999 9999 9951',
+    });
+    expect(JSON.stringify(out)).not.toContain('wb');
     expect(ctx.drafts).toHaveLength(1);
     expect(ctx.drafts[0]).toMatchObject({
       userId: 'alice',
@@ -291,6 +312,35 @@ describe('draft_transfer', () => {
       code: 'invalid_arguments',
     });
     expect(ctx.drafts).toHaveLength(0);
+  });
+  it('takes the recipient by public number, typed any usual way', async () => {
+    await run('draft_transfer', args({ toAccountNumber: '9999 9999 9951' }));
+    await run('draft_transfer', args({ toAccountNumber: '9999-9999-9951' }));
+
+    expect(ctx.drafts.map((d) => d.toAccountId)).toEqual(['wb', 'wb']);
+  });
+  it('does not accept an internal account id as the recipient', async () => {
+    await expect(run('draft_transfer', args({ toAccountNumber: 'wb' }))).rejects.toBeInstanceOf(
+      InvalidDraftError,
+    );
+    expect(ctx.drafts).toHaveLength(0);
+  });
+  it('refuses a mistyped number and a number nobody has', async () => {
+    await expect(
+      run('draft_transfer', args({ toAccountNumber: N.bobTypo })),
+    ).rejects.toBeInstanceOf(InvalidDraftError);
+    await expect(run('draft_transfer', args({ toAccountNumber: N.nobody }))).rejects.toBeInstanceOf(
+      InvalidDraftError,
+    );
+  });
+  it('rejects the old toAccountId argument', async () => {
+    expect(
+      await run('draft_transfer', {
+        fromAccountId: 'wa',
+        toAccountId: 'wb',
+        amount: { value: '300', currency: 'EUR' },
+      }),
+    ).toMatchObject({ ok: false, code: 'invalid_arguments' });
   });
   it('refuses to draft from someone else’s account', async () => {
     await expect(run('draft_transfer', args({ fromAccountId: 'wb' }))).rejects.toBeInstanceOf(

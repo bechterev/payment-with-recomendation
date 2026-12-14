@@ -28,6 +28,7 @@ const draft = (id: string): Draft => ({
   userId: 'alice',
   fromAccountId: 'wa',
   toAccountId: 'wb',
+  toAccountNumber: '999999999951',
   amount: money(123_456_789_012n, 'EUR'),
   createdAt: new Date(1000),
   expiresAt: new Date(2000),

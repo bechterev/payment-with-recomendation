@@ -2,6 +2,7 @@ import { Inject, Module, type DynamicModule, type OnApplicationShutdown } from '
 import type { MongoClient } from 'mongodb';
 import { ACCOUNT_REPOSITORY, MONGO_CLIENT, TRANSFER_HISTORY, UNIT_OF_WORK } from '../tokens.js';
 import { MongoAccountRepository } from './account-repository.js';
+import { backfillAccountNumbers } from './account-numbers.js';
 import { createMongoClient } from './client.js';
 import { MongoTransferHistoryRepository } from './history-repository.js';
 import { ensureIndexes } from './indexes.js';
@@ -29,6 +30,7 @@ export class MongoPersistenceModule implements OnApplicationShutdown {
             const client = createMongoClient(options.uri);
             await client.connect();
             await ensureIndexes(client.db(options.dbName));
+            await backfillAccountNumbers(client.db(options.dbName));
             await ensurePspAccounts(client.db(options.dbName));
             return client;
           },

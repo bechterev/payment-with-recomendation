@@ -317,7 +317,7 @@ export class Agent {
               call,
               JSON.stringify({
                 duplicate: true,
-                note: 'Identical call already made in this request; its result is earlier in the conversation. Do not repeat it.',
+                note: 'Identical call already made in this request; its result is earlier in the conversation. Do not repeat it; if you have what you need, answer the user in plain text now.',
               }),
             ),
           );

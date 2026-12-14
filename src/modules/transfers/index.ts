@@ -4,6 +4,7 @@ export {
   DuplicateIdempotencyKeyError,
   IdempotencyConflictError,
 } from './errors.js';
+export { formatAccountNumber, parseAccountNumber } from './account-number.js';
 export type { AccountRecord, IdempotencyRecord, TransferRecord, Tx, UnitOfWork } from './ports.js';
 export { TransferService } from './transfer-service.js';
 export type { TransferCommand, TransferDeps, TransferResult } from './transfer-service.js';

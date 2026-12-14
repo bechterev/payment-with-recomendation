@@ -13,3 +13,5 @@ export class IdempotencyConflictError extends Error {
 export class DuplicateIdempotencyKeyError extends Error {}
 /** Raised by a repository when the owner already has a wallet in that currency. */
 export class DuplicateWalletError extends Error {}
+/** Raised by a repository when another account already has this public number. */
+export class DuplicateAccountNumberError extends Error {}

@@ -10,6 +10,12 @@ export const ensureIndexes = async (db: Db): Promise<void> => {
     { unique: true, partialFilterExpression: { kind: 'wallet' } },
     undefined,
   );
+  // Public account numbers are unique. Partial: provider accounts have none.
+  await c.accounts.createIndex(
+    { number: 1 },
+    { unique: true, partialFilterExpression: { number: { $type: 'string' } } },
+    undefined,
+  );
   await c.accounts.createIndex({ ownerId: 1, createdAt: 1 });
   await c.idempotency.createIndex({ ownerId: 1, key: 1 }, { unique: true }, undefined);
   await c.ledgerEntries.createIndex({ transferId: 1 });

@@ -3,10 +3,16 @@ import type { Db, MongoClient } from 'mongodb';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Clock } from '../../../shared/clock.js';
 import { AccountService } from '../account-service.js';
-import { AccountNotFoundError } from '../errors.js';
+import { parseAccountNumber } from '../account-number.js';
+import {
+  AccountNotFoundError,
+  DuplicateAccountNumberError,
+  DuplicateWalletError,
+} from '../errors.js';
 import { MongoAccountRepository } from './account-repository.js';
 import { createMongoClient } from './client.js';
 import { collectionsOf, type Collections } from './collections.js';
+import { backfillAccountNumbers } from './account-numbers.js';
 import { ensureIndexes } from './indexes.js';
 
 const uri = process.env['MONGODB_URI'];
@@ -108,5 +114,97 @@ describe('AccountService on MongoDB', () => {
       eur.account.id,
     ]);
     await expect(service.get('bob', usd.account.id)).rejects.toBeInstanceOf(AccountNotFoundError);
+  });
+});
+
+describe('account numbers on MongoDB', () => {
+  it('stores the number of a new wallet and finds the wallet by it', async () => {
+    const { account } = await service.openWallet('alice', 'EUR');
+    const repo = new MongoAccountRepository(db);
+
+    const found = await repo.findByNumber(account.number ?? '');
+
+    expect(found?.id).toBe(account.id);
+    expect(found?.number).toBe(account.number);
+    expect(await repo.findByNumber('100000000093')).toBeUndefined();
+  });
+  it('refuses a second account with the same number (unique index)', async () => {
+    const { account } = await service.openWallet('alice', 'EUR');
+    const repo = new MongoAccountRepository(db);
+
+    await expect(
+      repo.insert({
+        id: randomUUID(),
+        ownerId: 'bob',
+        kind: 'wallet',
+        currency: 'EUR',
+        number: account.number ?? '',
+        createdAt: new Date(0),
+      }),
+    ).rejects.toBeInstanceOf(DuplicateAccountNumberError);
+  });
+  it('tells a clashing number apart from a second wallet in the same currency', async () => {
+    await service.openWallet('alice', 'EUR');
+    const repo = new MongoAccountRepository(db);
+
+    await expect(
+      repo.insert({
+        id: randomUUID(),
+        ownerId: 'alice',
+        kind: 'wallet',
+        currency: 'EUR',
+        number: '100000000093',
+        createdAt: new Date(0),
+      }),
+    ).rejects.toBeInstanceOf(DuplicateWalletError);
+  });
+  it('gives old wallets a number, once, and leaves provider accounts without one', async () => {
+    await c.accounts.insertOne({
+      _id: 'old-1',
+      ownerId: 'alice',
+      kind: 'wallet',
+      currency: 'EUR',
+      balance: 5n,
+      createdAt: new Date(0),
+    });
+    await c.accounts.insertOne({
+      _id: 'old-2',
+      ownerId: 'bob',
+      kind: 'wallet',
+      currency: 'EUR',
+      balance: 0n,
+      createdAt: new Date(0),
+    });
+    await c.accounts.insertOne({
+      _id: 'psp-x',
+      ownerId: 'system:psp',
+      kind: 'external',
+      currency: 'EUR',
+      balance: 0n,
+      createdAt: new Date(0),
+    });
+
+    expect(await backfillAccountNumbers(db)).toBe(2);
+    const numbers = (await c.accounts.find({ kind: 'wallet' }).toArray()).map((a) => a.number);
+    expect(numbers.every((n) => n !== undefined && parseAccountNumber(n) === n)).toBe(true);
+    expect(new Set(numbers).size).toBe(2);
+    expect((await c.accounts.findOne({ _id: 'psp-x' }))?.number).toBeUndefined();
+    expect(await backfillAccountNumbers(db)).toBe(0);
+  });
+  it('retries when a drawn number is taken', async () => {
+    const { account } = await service.openWallet('alice', 'EUR');
+    await c.accounts.insertOne({
+      _id: 'old-3',
+      ownerId: 'bob',
+      kind: 'wallet',
+      currency: 'EUR',
+      balance: 0n,
+      createdAt: new Date(0),
+    });
+    const draws = [account.number ?? '', '100000000093'];
+
+    await backfillAccountNumbers(db, () => draws.shift() ?? '999999999951');
+
+    expect((await c.accounts.findOne({ _id: 'old-3' }))?.number).toBe('100000000093');
   });
 });

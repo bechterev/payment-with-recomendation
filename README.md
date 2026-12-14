@@ -42,6 +42,8 @@ curl -X POST localhost:3000/webhooks/psp -H 'content-type: application/json' \
 # send it again: {"status":"duplicate"} and the balance does not change
 ```
 
+Every wallet has a public **account number** (12 digits with check digits, shown as `1234 5678 9092`, see ADR 0010). It is in the account response as `number`; this is what you give to someone who wants to pay you. The assistant names recipients only by this number.
+
 `x-user-id` is a learning stand-in for real auth (see ADR 0002).
 
 Environment: `npm run start` and `npm run dev` read a `.env` file in the project root if it exists (Node 22.9+; variables already set in the shell win over the file). Start from `.env.example`.

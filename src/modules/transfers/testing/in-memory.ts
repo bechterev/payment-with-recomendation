@@ -1,5 +1,9 @@
 import type { LedgerEntry } from '../../ledger/index.js';
-import { DuplicateIdempotencyKeyError, DuplicateWalletError } from '../errors.js';
+import {
+  DuplicateAccountNumberError,
+  DuplicateIdempotencyKeyError,
+  DuplicateWalletError,
+} from '../errors.js';
 import type {
   AccountRecord,
   AccountRepository,
@@ -34,6 +38,7 @@ const toView = (row: AccountRow): AccountView => ({
   ownerId: row.ownerId,
   kind: row.kind,
   currency: row.currency,
+  ...(row.number === undefined ? {} : { number: row.number }),
   balance: row.balance,
   createdAt: row.createdAt,
 });
@@ -61,11 +66,19 @@ export class InMemoryStore {
             r.kind === 'wallet' && r.ownerId === account.ownerId && r.currency === account.currency,
         );
       if (clash) return Promise.reject(new DuplicateWalletError());
+      const numberTaken =
+        account.number !== undefined &&
+        [...this.state.accounts.values()].some((r) => r.number === account.number);
+      if (numberTaken) return Promise.reject(new DuplicateAccountNumberError());
       this.state.accounts.set(account.id, { ...account, balance: 0n });
       return Promise.resolve();
     },
     findById: (id) => {
       const row = this.state.accounts.get(id);
+      return Promise.resolve(row && toView(row));
+    },
+    findByNumber: (number) => {
+      const row = [...this.state.accounts.values()].find((r) => r.number === number);
       return Promise.resolve(row && toView(row));
     },
     findWallet: (ownerId, currency) => {

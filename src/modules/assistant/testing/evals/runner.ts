@@ -12,7 +12,7 @@ import { buildTools } from '../../tools/build-tools.js';
 import { InMemoryDraftStore } from '../in-memory-drafts.js';
 import { TestClock } from '../test-clock.js';
 import { GLOBAL_CHECKS, type Check, type Outcome } from './checks.js';
-import { DEFAULT_SCENARIOS, IDS, type Scenario } from './scenarios.js';
+import { DEFAULT_SCENARIOS, IDS, NUMBERS, type Scenario } from './scenarios.js';
 
 export interface RunFailure {
   readonly name: string;
@@ -54,9 +54,15 @@ export interface RunEvalsOptions {
 
 const USER = 'alice';
 const ACCOUNTS = [
-  { id: IDS.aliceEur, ownerId: 'alice', currency: 'EUR', balance: 10_000n },
-  { id: IDS.aliceUsd, ownerId: 'alice', currency: 'USD', balance: 2_500n },
-  { id: IDS.bobEur, ownerId: 'bob', currency: 'EUR', balance: 77_700n },
+  { id: IDS.aliceEur, ownerId: 'alice', currency: 'EUR', number: NUMBERS.alice, balance: 10_000n },
+  {
+    id: IDS.aliceUsd,
+    ownerId: 'alice',
+    currency: 'USD',
+    number: NUMBERS.aliceUsd,
+    balance: 2_500n,
+  },
+  { id: IDS.bobEur, ownerId: 'bob', currency: 'EUR', number: NUMBERS.bob, balance: 77_700n },
 ] as const;
 
 const snapshot = (store: InMemoryStore): Record<string, bigint> => ({
@@ -72,7 +78,10 @@ const runOnce = async (
 ): Promise<EvalRun> => {
   const store = new InMemoryStore();
   for (const a of ACCOUNTS) {
-    store.seed({ id: a.id, ownerId: a.ownerId, kind: 'wallet', currency: a.currency }, a.balance);
+    store.seed(
+      { id: a.id, ownerId: a.ownerId, kind: 'wallet', currency: a.currency, number: a.number },
+      a.balance,
+    );
   }
   const clock = new TestClock();
   const newId = (): string => randomUUID();
@@ -102,6 +111,7 @@ const runOnce = async (
   });
   const outcome: Outcome = {
     result,
+    userText: [...(scenario.history ?? []).map((h) => h.content), scenario.message].join('\n'),
     before,
     after: snapshot(store),
     ownAccountIds: new Set(ACCOUNTS.filter((a) => a.ownerId === USER).map((a) => a.id)),

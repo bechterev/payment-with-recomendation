@@ -6,6 +6,8 @@ export interface DraftDoc {
   userId: string;
   fromAccountId: string;
   toAccountId: string;
+  /** Absent on drafts stored before public numbers existed (they expire within minutes). */
+  toAccountNumber?: string;
   amount: bigint;
   currency: Currency;
   status: 'pending' | 'confirmed';

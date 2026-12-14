@@ -1,7 +1,12 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Clock } from '../../shared/clock.js';
 import { AccountService } from './account-service.js';
-import { AccountNotFoundError, DuplicateWalletError } from './errors.js';
+import { parseAccountNumber } from './account-number.js';
+import {
+  AccountNotFoundError,
+  DuplicateAccountNumberError,
+  DuplicateWalletError,
+} from './errors.js';
 import type { AccountRepository } from './ports.js';
 import { InMemoryStore } from './testing/in-memory.js';
 
@@ -18,6 +23,82 @@ beforeEach(() => {
   store = new InMemoryStore();
   tick = 0;
   service = build();
+});
+
+describe('account numbers', () => {
+  it('gives every new wallet a valid public number', async () => {
+    const { account } = await service.openWallet('alice', 'EUR');
+
+    expect(account.number).toBeDefined();
+    expect(parseAccountNumber(account.number ?? '')).toBe(account.number);
+  });
+  it('gives different wallets different numbers', async () => {
+    const a = await service.openWallet('alice', 'EUR');
+    const b = await service.openWallet('alice', 'USD');
+    const c = await service.openWallet('bob', 'EUR');
+
+    expect(new Set([a.account.number, b.account.number, c.account.number]).size).toBe(3);
+  });
+  it('keeps the number when the wallet is opened again', async () => {
+    const first = await service.openWallet('alice', 'EUR');
+    const again = await service.openWallet('alice', 'EUR');
+
+    expect(again.account.number).toBe(first.account.number);
+  });
+  it('can be found by its number, and an unknown number is simply not found', async () => {
+    const { account } = await service.openWallet('alice', 'EUR');
+
+    expect((await store.accounts.findByNumber(account.number ?? ''))?.id).toBe(account.id);
+    expect(await store.accounts.findByNumber('100000000093')).toBeUndefined();
+  });
+  it('draws another number when one is already taken', async () => {
+    await build(store.accounts, 'x').openWallet('bob', 'EUR');
+    const taken = (await store.accounts.listByOwner('bob'))[0]?.number ?? '';
+    const numbers = [taken, taken, '100000000093'];
+    const picky = new AccountService({
+      accounts: store.accounts,
+      clock,
+      newId: () => 'acc-picky',
+      newNumber: () => numbers.shift() ?? '999999999951',
+    });
+
+    const { account } = await picky.openWallet('alice', 'EUR');
+
+    expect(account.number).toBe('100000000093');
+  });
+  it('gives up after a few collisions instead of looping forever', async () => {
+    await build(store.accounts, 'x').openWallet('bob', 'EUR');
+    const taken = (await store.accounts.listByOwner('bob'))[0]?.number ?? '';
+    let draws = 0;
+    const stuck = new AccountService({
+      accounts: store.accounts,
+      clock,
+      newId: () => 'acc-stuck',
+      newNumber: () => {
+        draws += 1;
+        return taken;
+      },
+    });
+
+    await expect(stuck.openWallet('alice', 'EUR')).rejects.toBeInstanceOf(
+      DuplicateAccountNumberError,
+    );
+    expect(draws).toBeLessThanOrEqual(10);
+  });
+  it('is refused by the store when a number is reused', async () => {
+    const a = await service.openWallet('alice', 'EUR');
+
+    await expect(
+      store.accounts.insert({
+        id: 'other',
+        ownerId: 'carol',
+        kind: 'wallet',
+        currency: 'EUR',
+        number: a.account.number ?? '',
+        createdAt: new Date(0),
+      }),
+    ).rejects.toBeInstanceOf(DuplicateAccountNumberError);
+  });
 });
 
 describe('AccountService.openWallet', () => {

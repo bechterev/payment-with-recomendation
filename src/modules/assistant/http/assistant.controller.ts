@@ -14,6 +14,7 @@ import {
 } from '@nestjs/common';
 import type { Response } from 'express';
 import { CurrentUserId, FakeAuthGuard } from '../../../shared/http/fake-auth.guard.js';
+import { formatAccountNumber } from '../../transfers/index.js';
 import { Agent, type AgentResult } from '../agent.js';
 import { DraftService, type Draft } from '../drafts.js';
 import { UsageLimiter } from '../usage-limiter.js';
@@ -22,7 +23,8 @@ import { draftIdSchema, messageSchema } from './schemas.js';
 export interface DraftResponse {
   readonly id: string;
   readonly fromAccountId: string;
-  readonly toAccountId: string;
+  /** The recipient's public number, in groups of four. The internal id is never shown. */
+  readonly toAccountNumber: string;
   readonly amount: { readonly value: string; readonly currency: string };
   readonly status: string;
   readonly expiresAt: string;
@@ -31,7 +33,7 @@ export interface DraftResponse {
 const toDraftResponse = (d: Draft): DraftResponse => ({
   id: d.id,
   fromAccountId: d.fromAccountId,
-  toAccountId: d.toAccountId,
+  toAccountNumber: formatAccountNumber(d.toAccountNumber),
   amount: { value: d.amount.amount.toString(), currency: d.amount.currency },
   status: d.status,
   expiresAt: d.expiresAt.toISOString(),

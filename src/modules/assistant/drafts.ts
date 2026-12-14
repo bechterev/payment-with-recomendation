@@ -2,6 +2,7 @@ import type { Clock } from '../../shared/clock.js';
 import type { Money } from '../../shared/money.js';
 import {
   CurrencyMismatchError,
+  parseAccountNumber,
   type AccountRepository,
   type AccountService,
   type TransferResult,
@@ -17,7 +18,10 @@ export interface Draft {
   readonly id: string;
   readonly userId: string;
   readonly fromAccountId: string;
+  /** Internal id of the recipient account. Never shown to the user or the model. */
   readonly toAccountId: string;
+  /** What the user sees and confirms: the recipient's public number (plain digits). */
+  readonly toAccountNumber: string;
   readonly amount: Money;
   readonly createdAt: Date;
   readonly expiresAt: Date;
@@ -34,7 +38,8 @@ export interface DraftStore {
 
 export interface DraftInput {
   readonly fromAccountId: string;
-  readonly toAccountId: string;
+  /** As typed by the user: spaces and dashes are fine. */
+  readonly toAccountNumber: string;
   readonly amount: Money;
 }
 
@@ -42,7 +47,7 @@ export interface DraftDeps {
   readonly store: DraftStore;
   readonly accounts: AccountService;
   /** Looks up the recipient (usually someone else's account) so a draft that cannot succeed is never offered. */
-  readonly recipients: Pick<AccountRepository, 'findById'>;
+  readonly recipients: Pick<AccountRepository, 'findByNumber'>;
   readonly transfers: TransferService;
   readonly clock: Clock;
   readonly newId: () => string;
@@ -58,23 +63,26 @@ export class DraftService {
   ): Promise<{ draft: Draft; insufficientFunds: boolean }> {
     // Throws AccountNotFoundError for a missing or foreign source account.
     const from = await this.deps.accounts.get(userId, input.fromAccountId);
-    if (input.fromAccountId === input.toAccountId) {
-      throw new InvalidDraftError('source and destination are the same account');
-    }
     if (from.currency !== input.amount.currency) {
       throw new CurrencyMismatchError(`amount must be in ${from.currency}`);
     }
-    // One message for "missing" and "wrong currency": no way to probe other people's accounts.
-    const to = await this.deps.recipients.findById(input.toAccountId);
+    // A mistyped number is caught by its check digits before anything is looked up.
+    const toNumber = parseAccountNumber(input.toAccountNumber);
+    if (toNumber === undefined) throw new InvalidDraftError('that is not a valid account number');
+    // One message for "unknown" and "wrong currency": no way to probe other people's accounts.
+    const to = await this.deps.recipients.findByNumber(toNumber);
     if (to === undefined || to.currency !== input.amount.currency) {
       throw new InvalidDraftError('the recipient account cannot receive this amount');
     }
+    if (to.id === from.id)
+      throw new InvalidDraftError('source and destination are the same account');
     const createdAt = this.deps.clock.now();
     const draft: Draft = {
       id: this.deps.newId(),
       userId,
       fromAccountId: input.fromAccountId,
-      toAccountId: input.toAccountId,
+      toAccountId: to.id,
+      toAccountNumber: toNumber,
       amount: input.amount,
       createdAt,
       expiresAt: new Date(createdAt.getTime() + this.deps.ttlMs),

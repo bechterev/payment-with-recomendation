@@ -7,6 +7,8 @@ export interface AccountRecord {
   readonly ownerId: string;
   readonly kind: AccountKind;
   readonly currency: Currency;
+  /** Public account number (see account-number.ts). Only user wallets have one; provider accounts do not. */
+  readonly number?: string;
 }
 
 export interface TransferRecord {
@@ -66,6 +68,8 @@ export interface AccountRepository {
   /** New accounts start with a zero balance. Must throw DuplicateWalletError for a second wallet of the same owner and currency. */
   insert(account: NewAccount): Promise<void>;
   findById(id: string): Promise<AccountView | undefined>;
+  /** Exact match on the plain twelve digits. */
+  findByNumber(number: string): Promise<AccountView | undefined>;
   findWallet(ownerId: string, currency: Currency): Promise<AccountView | undefined>;
   listByOwner(ownerId: string): Promise<AccountView[]>;
 }
