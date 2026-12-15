@@ -67,6 +67,7 @@ describe('GET /accounts/:id/history', () => {
           direction: 'out',
           counterpartyNumber: '9999 9999 9951',
           counterpartyKind: 'wallet',
+          kind: 'payment',
           amount: { value: '25', currency: 'EUR' },
           status: 'completed',
           createdAt: '2023-11-14T22:13:20.000Z',

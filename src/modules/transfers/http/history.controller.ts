@@ -11,6 +11,7 @@ export interface HistoryItemResponse {
   /** The other side's public number, grouped; absent for provider accounts. */
   readonly counterpartyNumber?: string;
   readonly counterpartyKind: 'wallet' | 'external';
+  readonly kind: 'payment' | 'refund' | 'reversal';
   readonly amount: { readonly value: string; readonly currency: string };
   readonly status: string;
   readonly createdAt: string;
@@ -28,6 +29,7 @@ const toItemResponse = (i: HistoryItem): HistoryItemResponse => ({
     ? {}
     : { counterpartyNumber: formatAccountNumber(i.counterpartyNumber) }),
   counterpartyKind: i.counterpartyKind,
+  kind: i.kind,
   amount: { value: i.amount.amount.toString(), currency: i.amount.currency },
   status: i.status,
   createdAt: i.createdAt.toISOString(),

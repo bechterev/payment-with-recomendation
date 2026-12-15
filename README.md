@@ -49,7 +49,19 @@ curl -X POST localhost:3000/webhooks/psp -H 'content-type: application/json' \
 
 Every wallet has a public **account number** (12 digits with check digits, shown as `1234 5678 9092`, see ADR 0010). It is in the account response as `number`; this is what you give to someone who wants to pay you. The assistant names recipients only by this number.
 
-Authentication: every route except the PSP webhook needs `Authorization: Bearer <token>`, an HS256 token with `sub` (the user id), `iss`, `aud` and `exp`, checked against `AUTH_JWT_SECRET` (see ADR 0011). `npm run token -- alice [seconds]` prints one for development. The old `x-user-id` header is gone.
+Corrections (ADR 0012). A refund and a reversal are new transfers in the opposite direction; nothing already written is changed:
+
+```
+# the recipient (bob) sends part of a payment back; omit the body to refund everything that is left
+curl -X POST localhost:3000/transfers/<payment-id>/refund -H "$BOB" -H 'idempotency-key: refund-1' \
+  -H 'content-type: application/json' -d '{"amount":{"value":"150","currency":"EUR"}}'
+
+# an operator (token with "roles":["operator"]) undoes a whole payment; needs a reason
+curl -X POST localhost:3000/operator/transfers/<payment-id>/reverse -H "$OPERATOR" -H 'idempotency-key: rev-1' \
+  -H 'content-type: application/json' -d '{"reason":"sent to the wrong person"}'
+```
+
+Authentication: every route except the PSP webhook needs `Authorization: Bearer <token>`, an HS256 token with `sub` (the user id), `iss`, `aud` and `exp`, checked against `AUTH_JWT_SECRET` (see ADR 0011). `npm run token -- alice [seconds] [operator]` prints one for development; the last argument adds the `operator` role. The old `x-user-id` header is gone.
 
 Environment: `npm run start` and `npm run dev` read a `.env` file in the project root if it exists (Node 22.9+; variables already set in the shell win over the file). Start from `.env.example`.
 

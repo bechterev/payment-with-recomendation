@@ -20,5 +20,6 @@ export const bearerAuthenticator =
     if (typeof header !== 'string') return undefined;
     const token = BEARER.exec(header)?.[1];
     if (token === undefined) return undefined;
-    return verifyJwt(token, { ...rules, now: rules.clock.now() })?.sub;
+    const verified = verifyJwt(token, { ...rules, now: rules.clock.now() });
+    return verified === undefined ? undefined : { userId: verified.sub, roles: verified.roles };
   };

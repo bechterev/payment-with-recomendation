@@ -1,6 +1,7 @@
 import type { Collection, Db } from 'mongodb';
 import type { Currency } from '../../../shared/money.js';
 import type { AccountKind, Direction, TransferStatus } from '../../ledger/index.js';
+import type { TransferKind } from '../ports.js';
 
 export interface AccountDoc {
   _id: string;
@@ -29,6 +30,11 @@ export interface TransferDoc {
   currency: Currency;
   status: TransferStatus;
   createdAt: Date;
+  /** Absent on payments written before refunds existed. */
+  kind?: TransferKind;
+  relatedTransferId?: string;
+  refundedMinor?: bigint;
+  reason?: string;
 }
 export interface IdempotencyDoc {
   ownerId: string;

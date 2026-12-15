@@ -15,6 +15,8 @@ export interface HistoryItem {
   /** Plain twelve digits; absent when the other side has no public number (provider accounts). */
   readonly counterpartyNumber?: string;
   readonly counterpartyKind: 'wallet' | 'external';
+  /** What the transfer is: an ordinary payment, a refund, or a reversal. */
+  readonly kind: 'payment' | 'refund' | 'reversal';
   readonly amount: Money;
   readonly status: TransferStatus;
   readonly createdAt: Date;
@@ -45,6 +47,7 @@ const toItem = (
     direction: outgoing ? 'out' : 'in',
     ...(other.number === undefined ? {} : { counterpartyNumber: other.number }),
     counterpartyKind: other.kind,
+    kind: t.kind ?? 'payment',
     amount: t.amount,
     status: t.status,
     createdAt: t.createdAt,

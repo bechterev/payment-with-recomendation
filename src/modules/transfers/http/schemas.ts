@@ -34,6 +34,21 @@ export const createTransferSchema = z
   });
 export type CreateTransferBody = z.output<typeof createTransferSchema>;
 
+/** Refund: no amount means "everything that is left". */
+export const refundSchema = z
+  .strictObject({ amount: amountSchema.optional() })
+  .transform((body) => ({
+    ...(body.amount === undefined
+      ? {}
+      : { amount: money(BigInt(body.amount.value), body.amount.currency) }),
+  }));
+export type RefundBody = z.output<typeof refundSchema>;
+
+export const reversalSchema = z.strictObject({
+  reason: z.string().trim().min(1).max(200),
+});
+export type ReversalBody = z.output<typeof reversalSchema>;
+
 export const idempotencyKeySchema = z.string().regex(/^[A-Za-z0-9._:-]{1,128}$/);
 
 export const openWalletSchema = z.strictObject({ currency: z.enum(['EUR', 'USD']) });

@@ -11,9 +11,20 @@ export interface AccountRecord {
   readonly number?: string;
 }
 
+/** What a transfer is. Missing means an ordinary payment (records written before refunds existed). */
+export type TransferKind = 'payment' | 'refund' | 'reversal';
+
 export interface TransferRecord {
   readonly id: string;
+  /** Who started it: the payer, the refunding recipient, or the operator who reversed it. */
   readonly ownerId: string;
+  readonly kind?: TransferKind;
+  /** For a refund or a reversal: the payment it corrects. */
+  readonly relatedTransferId?: string;
+  /** For a payment: how much has been refunded so far (minor units; missing means none). */
+  readonly refundedMinor?: bigint;
+  /** Why an operator reversed it. */
+  readonly reason?: string;
   readonly fromAccountId: string;
   readonly toAccountId: string;
   readonly amount: Money;
@@ -40,6 +51,16 @@ export interface Tx {
   readonly transfers: {
     insert(transfer: TransferRecord): Promise<void>;
     get(id: string): Promise<TransferRecord | undefined>;
+    /**
+     * Atomically adds to the refunded total of a completed payment, only if the total stays within
+     * the payment amount. Returns false (and changes nothing) otherwise.
+     */
+    addRefunded(id: string, amount: bigint): Promise<boolean>;
+    /**
+     * Atomically marks a completed payment without refunds as reversed.
+     * Returns false (and changes nothing) if it is in any other state.
+     */
+    markReversed(id: string): Promise<boolean>;
   };
   readonly idempotency: {
     find(ownerId: string, key: string): Promise<IdempotencyRecord | undefined>;

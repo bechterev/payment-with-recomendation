@@ -8,6 +8,7 @@ export { formatAccountNumber, parseAccountNumber } from './account-number.js';
 export type { AccountRecord, IdempotencyRecord, TransferRecord, Tx, UnitOfWork } from './ports.js';
 export { TransferService } from './transfer-service.js';
 export { TransferApi } from './transfer-api.js';
+export { RefundService, ReversalService } from './adjustments.js';
 export type { TransferCommand, TransferDeps, TransferResult } from './transfer-service.js';
 export { ACCOUNT_REPOSITORY, MONGO_CLIENT, TRANSFER_HISTORY, UNIT_OF_WORK } from './tokens.js';
 export { TransfersModule } from './transfers.module.js';

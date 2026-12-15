@@ -1,0 +1,205 @@
+import { randomUUID } from 'node:crypto';
+import type { Db, MongoClient } from 'mongodb';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { systemClock } from '../../../shared/clock.js';
+import { money } from '../../../shared/money.js';
+import { balanceOf, InsufficientFundsError, type LedgerEntry } from '../../ledger/index.js';
+import { RefundService, ReversalService } from '../adjustments.js';
+import { NotReversibleError, RefundTooLargeError } from '../errors.js';
+import { TransferService } from '../transfer-service.js';
+import { createMongoClient } from './client.js';
+import { collectionsOf, type Collections } from './collections.js';
+import { ensureIndexes } from './indexes.js';
+import { MongoUnitOfWork } from './unit-of-work.js';
+
+const uri = process.env['MONGODB_URI'];
+if (!uri) {
+  throw new Error('MONGODB_URI is required for integration tests (run `docker compose up -d`).');
+}
+
+let client: MongoClient;
+let db: Db;
+let c: Collections;
+let transfers: TransferService;
+let refunds: RefundService;
+let reversals: ReversalService;
+
+const balanceDoc = async (id: string): Promise<bigint> =>
+  (await c.accounts.findOne({ _id: id }))?.balance ?? 0n;
+const ledger = async (): Promise<LedgerEntry[]> =>
+  (await c.ledgerEntries.find().toArray()).map((d) => ({
+    transferId: d.transferId,
+    accountId: d.accountId,
+    direction: d.direction,
+    amount: money(d.amount, d.currency),
+  }));
+let keyCounter = 0;
+const nextKey = (): string => `k-${String((keyCounter += 1))}`;
+/** alice pays bob 400. */
+const pay = async (): Promise<string> =>
+  (
+    await transfers.execute({
+      ownerId: 'alice',
+      idempotencyKey: nextKey(),
+      fromAccountId: 'acc-alice',
+      toAccountId: 'acc-bob',
+      amount: money(400n, 'EUR'),
+    })
+  ).transfer.id;
+const refund = (transferId: string, cents?: bigint): ReturnType<RefundService['execute']> =>
+  refunds.execute({
+    ownerId: 'bob',
+    idempotencyKey: nextKey(),
+    transferId,
+    ...(cents === undefined ? {} : { amount: money(cents, 'EUR') }),
+  });
+const reverse = (transferId: string, operatorId = 'ops'): ReturnType<ReversalService['execute']> =>
+  reversals.execute({ operatorId, idempotencyKey: nextKey(), transferId, reason: 'test' });
+
+beforeAll(async () => {
+  client = createMongoClient(uri);
+  await client.connect();
+});
+afterAll(async () => {
+  await client.close();
+});
+beforeEach(async () => {
+  db = client.db(`it_${randomUUID().replaceAll('-', '')}`);
+  c = collectionsOf(db);
+  await ensureIndexes(db);
+  const base = { kind: 'wallet', currency: 'EUR', createdAt: new Date(0) } as const;
+  await c.accounts.insertMany([
+    { ...base, _id: 'acc-alice', ownerId: 'alice', balance: 1000n },
+    { ...base, _id: 'acc-bob', ownerId: 'bob', balance: 0n },
+    { ...base, _id: 'acc-carol', ownerId: 'carol', balance: 0n },
+  ]);
+  const deps = {
+    uow: new MongoUnitOfWork(client, db),
+    clock: systemClock,
+    newId: () => randomUUID(),
+  };
+  transfers = new TransferService(deps);
+  refunds = new RefundService(deps);
+  reversals = new ReversalService(deps);
+});
+
+describe('refunds on MongoDB', () => {
+  it('moves the money back and records the refunded total on the payment', async () => {
+    const original = await pay();
+
+    const { transfer } = await refund(original, 150n);
+
+    expect(transfer).toMatchObject({ kind: 'refund', relatedTransferId: original });
+    expect([await balanceDoc('acc-alice'), await balanceDoc('acc-bob')]).toEqual([750n, 250n]);
+    expect((await c.transfers.findOne({ _id: original }))?.refundedMinor).toBe(150n);
+    const entries = await ledger();
+    expect(balanceOf('acc-alice', 'EUR', entries)).toBe((await balanceDoc('acc-alice')) - 1000n);
+  });
+  it('lets only what is left through when many refunds race (the update is conditional)', async () => {
+    const original = await pay();
+
+    const results = await Promise.allSettled(
+      Array.from({ length: 8 }, () => refund(original, 100n)),
+    );
+
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(4);
+    for (const r of results) {
+      if (r.status === 'rejected') expect(r.reason).toBeInstanceOf(RefundTooLargeError);
+    }
+    expect((await c.transfers.findOne({ _id: original }))?.refundedMinor).toBe(400n);
+    expect([await balanceDoc('acc-alice'), await balanceDoc('acc-bob')]).toEqual([1000n, 0n]);
+  });
+  it('rolls the refunded total back when the recipient cannot cover the refund', async () => {
+    const original = await pay();
+    await transfers.execute({
+      ownerId: 'bob',
+      idempotencyKey: nextKey(),
+      fromAccountId: 'acc-bob',
+      toAccountId: 'acc-carol',
+      amount: money(400n, 'EUR'),
+    });
+
+    await expect(refund(original)).rejects.toBeInstanceOf(InsufficientFundsError);
+
+    expect((await c.transfers.findOne({ _id: original }))?.refundedMinor).toBeUndefined();
+    expect(await c.transfers.countDocuments({ kind: 'refund' })).toBe(0);
+  });
+  it('replays the same key without a second refund', async () => {
+    const original = await pay();
+    const key = nextKey();
+    const command = { ownerId: 'bob', idempotencyKey: key, transferId: original };
+
+    const first = await refunds.execute(command);
+    const again = await refunds.execute(command);
+
+    expect(again).toMatchObject({ replayed: true, transfer: { id: first.transfer.id } });
+    expect(await balanceDoc('acc-alice')).toBe(1000n);
+  });
+  it('treats an old payment without the new fields as an ordinary, unrefunded payment', async () => {
+    await c.transfers.insertOne({
+      _id: 'legacy',
+      ownerId: 'alice',
+      fromAccountId: 'acc-alice',
+      toAccountId: 'acc-bob',
+      amount: 100n,
+      currency: 'EUR',
+      status: 'completed',
+      createdAt: new Date(0),
+    });
+    await c.accounts.updateOne({ _id: 'acc-bob' }, { $set: { balance: 100n } });
+
+    const { transfer } = await refund('legacy', 40n);
+
+    expect(transfer.amount).toEqual(money(40n, 'EUR'));
+    expect((await c.transfers.findOne({ _id: 'legacy' }))?.refundedMinor).toBe(40n);
+  });
+});
+
+describe('reversals on MongoDB', () => {
+  it('marks the payment reversed and returns the money; the original ledger entries stay', async () => {
+    const original = await pay();
+    const before = (await ledger()).filter((e) => e.transferId === original);
+
+    const { transfer } = await reverse(original);
+
+    expect(transfer).toMatchObject({
+      kind: 'reversal',
+      relatedTransferId: original,
+      reason: 'test',
+    });
+    expect((await c.transfers.findOne({ _id: original }))?.status).toBe('reversed');
+    expect([await balanceDoc('acc-alice'), await balanceDoc('acc-bob')]).toEqual([1000n, 0n]);
+    expect((await ledger()).filter((e) => e.transferId === original)).toEqual(before);
+  });
+  it('reverses once when two operators race', async () => {
+    const original = await pay();
+
+    const results = await Promise.allSettled([
+      reverse(original, 'ops-1'),
+      reverse(original, 'ops-2'),
+    ]);
+
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    const failed = results.find((r) => r.status === 'rejected');
+    expect(failed?.status === 'rejected' && failed.reason).toBeInstanceOf(NotReversibleError);
+    expect([await balanceDoc('acc-alice'), await balanceDoc('acc-bob')]).toEqual([1000n, 0n]);
+    expect(await c.transfers.countDocuments({ kind: 'reversal' })).toBe(1);
+  });
+  it('refuses to reverse a payment that was partly refunded', async () => {
+    const original = await pay();
+    await refund(original, 100n);
+
+    await expect(reverse(original)).rejects.toBeInstanceOf(NotReversibleError);
+    expect((await c.transfers.findOne({ _id: original }))?.status).toBe('completed');
+  });
+  it('does not let a refund and a reversal both succeed when they race', async () => {
+    const original = await pay();
+
+    const results = await Promise.allSettled([refund(original, 100n), reverse(original)]);
+
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    const doc = await c.transfers.findOne({ _id: original });
+    const refunded = doc?.refundedMinor ?? 0n;
+    expect(doc?.status === 'reversed' && refunded > 0n).toBe(false);
+  });
+});

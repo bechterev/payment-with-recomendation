@@ -1,4 +1,4 @@
-import type { LedgerEntry } from '../../ledger/index.js';
+import { transition, type LedgerEntry } from '../../ledger/index.js';
 import {
   DuplicateAccountNumberError,
   DuplicateIdempotencyKeyError,
@@ -123,6 +123,9 @@ export class InMemoryStore {
   entries(): readonly LedgerEntry[] {
     return this.state.ledger;
   }
+  transferRecord(id: string): TransferRecord | undefined {
+    return this.state.transfers.get(id);
+  }
   transferCount(): number {
     return this.state.transfers.size;
   }
@@ -176,6 +179,21 @@ export class InMemoryStore {
           return Promise.resolve();
         },
         get: (id) => Promise.resolve(s.transfers.get(id)),
+        addRefunded: (id, amount) => {
+          const t = s.transfers.get(id);
+          if (t?.status !== 'completed') return Promise.resolve(false);
+          const total = (t.refundedMinor ?? 0n) + amount;
+          if (total > t.amount.amount) return Promise.resolve(false);
+          s.transfers.set(id, { ...t, refundedMinor: total });
+          return Promise.resolve(true);
+        },
+        markReversed: (id) => {
+          const t = s.transfers.get(id);
+          if (t?.status !== 'completed' || (t.refundedMinor ?? 0n) > 0n)
+            return Promise.resolve(false);
+          s.transfers.set(id, { ...t, status: transition(t.status, 'reverse') });
+          return Promise.resolve(true);
+        },
       },
       idempotency: {
         find: (ownerId, key) => Promise.resolve(s.idempotency.get(idemId(ownerId, key))),

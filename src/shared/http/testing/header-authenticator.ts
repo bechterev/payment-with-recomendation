@@ -1,4 +1,4 @@
-import { isUserId } from '../../auth/jwt.js';
+import { isUserId, ROLES, type Role } from '../../auth/jwt.js';
 import type { Authenticator } from '../auth.guard.js';
 
 /**
@@ -8,5 +8,9 @@ import type { Authenticator } from '../auth.guard.js';
  */
 export const headerAuthenticator: Authenticator = (request) => {
   const value = request.headers['x-user-id'];
-  return isUserId(value) ? value : undefined;
+  if (!isUserId(value)) return undefined;
+  // `x-roles: operator` grants roles in tests.
+  const raw = request.headers['x-roles'];
+  const roles = typeof raw === 'string' ? raw.split(',') : [];
+  return { userId: value, roles: ROLES.filter((r: Role) => roles.includes(r)) };
 };

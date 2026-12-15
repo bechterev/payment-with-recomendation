@@ -21,6 +21,11 @@ export interface JwtRules {
   readonly now: Date;
 }
 
+/** The only roles that exist. An unknown role in a token is treated as an error. */
+export const ROLES = ['operator'] as const;
+export type Role = (typeof ROLES)[number];
+const isRole = (value: unknown): value is Role => ROLES.some((r) => r === value);
+
 export interface JwtClaims {
   readonly sub: string;
   readonly iss: string;
@@ -28,6 +33,7 @@ export interface JwtClaims {
   /** Seconds since the epoch. */
   readonly iat: number;
   readonly exp: number;
+  readonly roles?: readonly Role[];
 }
 
 /** `system:*` ids belong to internal actors (the payment provider); a caller must never be one. */
@@ -52,6 +58,7 @@ const parseObject = (segment: string): Record<string, unknown> | undefined => {
 export const signJwt = (claims: JwtClaims, secret: string): string => {
   if (secret.length < MIN_SECRET_LENGTH) throw new Error('JWT secret is too short');
   if (!isUserId(claims.sub)) throw new Error('JWT subject is not a valid user id');
+  if (!(claims.roles ?? []).every(isRole)) throw new Error('JWT carries an unknown role');
   const body = `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode(claims)}`;
   return `${body}.${mac(body, secret).toString('base64url')}`;
 };
@@ -60,7 +67,12 @@ const hasAudience = (aud: unknown, expected: string): boolean =>
   aud === expected || (Array.isArray(aud) && aud.includes(expected));
 
 /** Returns the authenticated user id, or undefined for ANY problem. Never throws. */
-export const verifyJwt = (token: string, rules: JwtRules): { sub: string } | undefined => {
+export interface Verified {
+  readonly sub: string;
+  readonly roles: readonly Role[];
+}
+
+export const verifyJwt = (token: string, rules: JwtRules): Verified | undefined => {
   if (token.length === 0 || token.length > MAX_TOKEN_LENGTH) return undefined;
   const parts = token.split('.');
   const [header, payload, signature] = parts;
@@ -84,10 +96,11 @@ export const verifyJwt = (token: string, rules: JwtRules): { sub: string } | und
   const claims = parseObject(payload);
   if (claims === undefined) return undefined;
   const nowSeconds = rules.now.getTime() / 1000;
-  const { exp, nbf, iss, aud, sub } = claims;
+  const { exp, nbf, iss, aud, sub, roles } = claims;
   if (typeof exp !== 'number' || !Number.isFinite(exp) || exp <= nowSeconds) return undefined;
   if (nbf !== undefined && (typeof nbf !== 'number' || !(nbf <= nowSeconds))) return undefined;
   if (iss !== rules.issuer || !hasAudience(aud, rules.audience)) return undefined;
   if (!isUserId(sub)) return undefined;
-  return { sub };
+  if (roles !== undefined && !(Array.isArray(roles) && roles.every(isRole))) return undefined;
+  return { sub, roles: roles ?? [] };
 };

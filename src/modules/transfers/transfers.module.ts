@@ -4,6 +4,8 @@ import { APP_FILTER, APP_PIPE } from '@nestjs/core';
 import { systemClock } from '../../shared/clock.js';
 import { DomainExceptionFilter } from './http/domain-exception.filter.js';
 import { TransfersController } from './http/transfers.controller.js';
+import { OperatorController, RefundsController } from './http/refunds.controller.js';
+import { RefundService, ReversalService } from './adjustments.js';
 import { HistoryController } from './http/history.controller.js';
 import { WebhooksController } from './http/webhooks.controller.js';
 import { AccountService } from './account-service.js';
@@ -17,13 +19,32 @@ import { TransferService } from './transfer-service.js';
 
 /** Needs UNIT_OF_WORK, ACCOUNT_REPOSITORY, TRANSFER_HISTORY and PSP_WEBHOOK_SECRET providers from a (global) persistence module. */
 @Module({
-  controllers: [TransfersController, AccountsController, HistoryController, WebhooksController],
+  controllers: [
+    TransfersController,
+    RefundsController,
+    OperatorController,
+    AccountsController,
+    HistoryController,
+    WebhooksController,
+  ],
   providers: [
     {
       provide: TransferService,
       inject: [UNIT_OF_WORK],
       useFactory: (uow: UnitOfWork): TransferService =>
         new TransferService({ uow, clock: systemClock, newId: () => randomUUID() }),
+    },
+    {
+      provide: RefundService,
+      inject: [UNIT_OF_WORK],
+      useFactory: (uow: UnitOfWork): RefundService =>
+        new RefundService({ uow, clock: systemClock, newId: () => randomUUID() }),
+    },
+    {
+      provide: ReversalService,
+      inject: [UNIT_OF_WORK],
+      useFactory: (uow: UnitOfWork): ReversalService =>
+        new ReversalService({ uow, clock: systemClock, newId: () => randomUUID() }),
     },
     {
       provide: TransferApi,

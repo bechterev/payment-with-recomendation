@@ -5,6 +5,7 @@ import {
   type Db,
   type MongoClient,
 } from 'mongodb';
+import { transition } from '../../ledger/index.js';
 import { DuplicateIdempotencyKeyError } from '../errors.js';
 import type { Tx, UnitOfWork } from '../ports.js';
 import { collectionsOf, type Collections } from './collections.js';
@@ -67,6 +68,9 @@ const txFor = (c: Collections, session: ClientSession): Tx => ({
           currency: t.amount.currency,
           status: t.status,
           createdAt: t.createdAt,
+          ...(t.kind === undefined ? {} : { kind: t.kind }),
+          ...(t.relatedTransferId === undefined ? {} : { relatedTransferId: t.relatedTransferId }),
+          ...(t.reason === undefined ? {} : { reason: t.reason }),
         },
         { session },
       );
@@ -74,6 +78,31 @@ const txFor = (c: Collections, session: ClientSession): Tx => ({
     get: async (id) => {
       const d = await c.transfers.findOne({ _id: id }, { session });
       return d ? toTransferRecord(d) : undefined;
+    },
+    addRefunded: async (id, amount) => {
+      // Check and write are one atomic update: two concurrent refunds cannot both fit into what is left.
+      const result = await c.transfers.updateOne(
+        {
+          _id: id,
+          status: 'completed',
+          $expr: { $lte: [{ $add: [{ $ifNull: ['$refundedMinor', 0n] }, amount] }, '$amount'] },
+        },
+        { $inc: { refundedMinor: amount } },
+        { session },
+      );
+      return result.matchedCount === 1;
+    },
+    markReversed: async (id) => {
+      const result = await c.transfers.updateOne(
+        {
+          _id: id,
+          status: 'completed',
+          $or: [{ refundedMinor: { $exists: false } }, { refundedMinor: 0n }],
+        },
+        { $set: { status: transition('completed', 'reverse') } },
+        { session },
+      );
+      return result.matchedCount === 1;
     },
   },
   idempotency: {

@@ -24,12 +24,12 @@ const HEADER = { alg: 'HS256', typ: 'JWT' };
 
 describe('verifyJwt', () => {
   it('accepts a token signed by us and returns the subject', () => {
-    expect(verifyJwt(signJwt(claims, SECRET), rules)).toEqual({ sub: 'alice' });
+    expect(verifyJwt(signJwt(claims, SECRET), rules)).toEqual({ sub: 'alice', roles: [] });
   });
   it('accepts an audience given as a list that contains ours', () => {
     const token = signJwt({ ...claims, aud: ['other', 'payment-ai'] }, SECRET);
 
-    expect(verifyJwt(token, rules)).toEqual({ sub: 'alice' });
+    expect(verifyJwt(token, rules)).toEqual({ sub: 'alice', roles: [] });
   });
 
   describe('time', () => {
@@ -123,6 +123,33 @@ describe('verifyJwt', () => {
 
       expect(verifyJwt(token, rules)).toBeUndefined();
     });
+  });
+});
+
+describe('roles', () => {
+  it('returns no roles for an ordinary token', () => {
+    expect(verifyJwt(signJwt(claims, SECRET), rules)).toEqual({ sub: 'alice', roles: [] });
+  });
+  it('returns the operator role when the token carries it', () => {
+    const token = signJwt({ ...claims, roles: ['operator'] }, SECRET);
+
+    expect(verifyJwt(token, rules)).toEqual({ sub: 'alice', roles: ['operator'] });
+  });
+  it.each([
+    ['an unknown role', ['admin']],
+    ['a known role next to an unknown one', ['operator', 'root']],
+    ['a string instead of a list', 'operator'],
+    ['a number in the list', [1]],
+    ['an object', { operator: true }],
+    ['null', null],
+  ])(
+    'rejects the whole token for %s (a role we do not know is a mistake, not a hint)',
+    (_n, roles) => {
+      expect(verifyJwt(forge(HEADER, { ...claims, roles }), rules)).toBeUndefined();
+    },
+  );
+  it('refuses to sign an unknown role', () => {
+    expect(() => signJwt({ ...claims, roles: ['root' as never] }, SECRET)).toThrow();
   });
 });
 

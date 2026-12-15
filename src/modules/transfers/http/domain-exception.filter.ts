@@ -6,10 +6,18 @@ import {
   AccountNotFoundError,
   CurrencyMismatchError,
   IdempotencyConflictError,
+  NotRefundableError,
+  NotReversibleError,
+  RefundTooLargeError,
+  TransferNotFoundError,
 } from '../errors.js';
 
 const classify = (error: Error): { status: number; code: string } => {
   if (error instanceof AccountNotFoundError) return { status: 404, code: 'account_not_found' };
+  if (error instanceof TransferNotFoundError) return { status: 404, code: 'transfer_not_found' };
+  if (error instanceof NotRefundableError) return { status: 422, code: 'not_refundable' };
+  if (error instanceof RefundTooLargeError) return { status: 422, code: 'refund_too_large' };
+  if (error instanceof NotReversibleError) return { status: 422, code: 'not_reversible' };
   if (error instanceof IdempotencyConflictError)
     return { status: 409, code: 'idempotency_conflict' };
   if (error instanceof InsufficientFundsError) return { status: 422, code: 'insufficient_funds' };
@@ -23,6 +31,10 @@ const classify = (error: Error): { status: number; code: string } => {
   AccountNotFoundError,
   CurrencyMismatchError,
   IdempotencyConflictError,
+  NotRefundableError,
+  NotReversibleError,
+  RefundTooLargeError,
+  TransferNotFoundError,
   LedgerError,
   MoneyError,
 )

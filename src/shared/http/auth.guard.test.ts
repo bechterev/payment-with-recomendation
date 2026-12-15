@@ -5,7 +5,7 @@ import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { signJwt } from '../auth/jwt.js';
 import { systemClock } from '../clock.js';
-import { AuthGuard, CurrentUserId } from './auth.guard.js';
+import { AuthGuard, CurrentUserId, RequireRole, RolesGuard } from './auth.guard.js';
 import { AuthModule } from './auth.module.js';
 
 const SECRET = 'guard-test-secret-0123456789-abcdefghijkl';
@@ -25,6 +25,20 @@ class WhoAmIController {
   }
 }
 
+@Controller('ops')
+@UseGuards(AuthGuard, RolesGuard)
+class OpsController {
+  @Get('open')
+  open(): { ok: true } {
+    return { ok: true };
+  }
+  @Get('secret')
+  @RequireRole('operator')
+  secret(): { ok: true } {
+    return { ok: true };
+  }
+}
+
 let app: INestApplication;
 const token = (over: Partial<Parameters<typeof signJwt>[0]> = {}, secret = SECRET): string =>
   signJwt(
@@ -40,7 +54,7 @@ const call = (headers: Record<string, string> = {}): request.Test => {
 beforeEach(async () => {
   const ref = await Test.createTestingModule({
     imports: [AuthModule.forRoot({ secret: SECRET, issuer: 'payment-ai', audience: 'payment-ai' })],
-    controllers: [WhoAmIController],
+    controllers: [WhoAmIController, OpsController],
   }).compile();
   app = ref.createNestApplication();
   app.useLogger(false);
@@ -99,5 +113,33 @@ describe('AuthGuard with bearer tokens', () => {
     const garbage = await call({ authorization: 'Bearer garbage' });
 
     expect(expired.body).toEqual(garbage.body);
+  });
+});
+
+describe('RolesGuard', () => {
+  const ops = (path: string, headers: Record<string, string> = {}): request.Test => {
+    const req = request(app.getHttpServer() as Server).get(path);
+    for (const [k, v] of Object.entries(headers)) void req.set(k, v);
+    return req;
+  };
+
+  it('lets an operator into an operator route', async () => {
+    const res = await ops('/ops/secret', {
+      authorization: `Bearer ${token({ roles: ['operator'] })}`,
+    });
+
+    expect(res.status).toBe(200);
+  });
+  it('answers 403 to a signed-in user without the role', async () => {
+    const res = await ops('/ops/secret', { authorization: `Bearer ${token()}` });
+
+    expect(res.status).toBe(403);
+  });
+  it('answers 401, not 403, to a caller who is not signed in', async () => {
+    expect((await ops('/ops/secret')).status).toBe(401);
+  });
+  it('keeps routes without a required role open to every signed-in user', async () => {
+    expect((await ops('/ops/open', { authorization: `Bearer ${token()}` })).status).toBe(200);
+    expect((await ops('/ops/open')).status).toBe(401);
   });
 });

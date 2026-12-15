@@ -6,14 +6,24 @@ import {
   type CanActivate,
   type ExecutionContext,
 } from '@nestjs/common';
+import { SetMetadata } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';
+import { ForbiddenException } from '@nestjs/common';
+import type { Role } from '../auth/jwt.js';
 
-/** Turns a request into the id of the authenticated user, or undefined when it proves nothing. */
-export type Authenticator = (request: Request) => string | undefined;
+export interface Identity {
+  readonly userId: string;
+  readonly roles: readonly Role[];
+}
+
+/** Turns a request into the authenticated identity, or undefined when it proves nothing. */
+export type Authenticator = (request: Request) => Identity | undefined;
 export const AUTHENTICATOR = Symbol('AUTHENTICATOR');
 
 interface AuthedRequest extends Request {
   userId?: string;
+  roles?: readonly Role[];
 }
 
 /**
@@ -27,9 +37,29 @@ export class AuthGuard implements CanActivate {
 
   canActivate(context: ExecutionContext): boolean {
     const request = context.switchToHttp().getRequest<AuthedRequest>();
-    const userId = this.authenticate(request);
-    if (userId === undefined) throw new UnauthorizedException();
-    request.userId = userId;
+    const identity = this.authenticate(request);
+    if (identity === undefined) throw new UnauthorizedException();
+    request.userId = identity.userId;
+    request.roles = identity.roles;
+    return true;
+  }
+}
+
+const ROLES_KEY = 'required-role';
+/** Marks a route that only users with this role may call. Use together with AuthGuard and RolesGuard. */
+export const RequireRole = (role: Role): ReturnType<typeof SetMetadata> =>
+  SetMetadata(ROLES_KEY, role);
+
+/** Must run after AuthGuard. A route without RequireRole stays open to every signed-in user. */
+@Injectable()
+export class RolesGuard implements CanActivate {
+  constructor(@Inject(Reflector) private readonly reflector: Reflector) {}
+
+  canActivate(context: ExecutionContext): boolean {
+    const required = this.reflector.get<Role | undefined>(ROLES_KEY, context.getHandler());
+    if (required === undefined) return true;
+    const roles = context.switchToHttp().getRequest<AuthedRequest>().roles ?? [];
+    if (!roles.includes(required)) throw new ForbiddenException();
     return true;
   }
 }

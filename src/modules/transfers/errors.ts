@@ -3,6 +3,27 @@ export class AccountNotFoundError extends Error {
     super(`account not found: ${accountId}`);
   }
 }
+/** Same text for "no such transfer" and "not yours": do not reveal other people's transfers. */
+export class TransferNotFoundError extends Error {
+  constructor() {
+    super('transfer not found');
+  }
+}
+export class NotRefundableError extends Error {
+  constructor() {
+    super('this transfer cannot be refunded');
+  }
+}
+export class RefundTooLargeError extends Error {
+  constructor() {
+    super('the refund is larger than what is left of the payment');
+  }
+}
+export class NotReversibleError extends Error {
+  constructor() {
+    super('this transfer cannot be reversed');
+  }
+}
 export class CurrencyMismatchError extends Error {}
 export class IdempotencyConflictError extends Error {
   constructor() {

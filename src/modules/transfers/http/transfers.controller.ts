@@ -10,31 +10,11 @@ import {
 } from '@nestjs/common';
 import type { Response } from 'express';
 import { AuthGuard, CurrentUserId } from '../../../shared/http/auth.guard.js';
-import type { TransferRecord } from '../ports.js';
-import { formatAccountNumber } from '../account-number.js';
 import { TransferApi } from '../transfer-api.js';
 import type { AccountRepository } from '../ports.js';
 import { ACCOUNT_REPOSITORY } from '../tokens.js';
+import { toTransferView, type TransferView } from './transfer-view.js';
 import { createTransferSchema, idempotencyKeySchema, type CreateTransferBody } from './schemas.js';
-
-export interface TransferView {
-  readonly id: string;
-  readonly status: string;
-  readonly fromAccountId: string;
-  /** Public number of the recipient; absent only for provider accounts. */
-  readonly toAccountNumber?: string;
-  readonly amount: { readonly value: string; readonly currency: string };
-  readonly createdAt: string;
-}
-
-const toView = (t: TransferRecord, toNumber: string | undefined): TransferView => ({
-  id: t.id,
-  status: t.status,
-  fromAccountId: t.fromAccountId,
-  ...(toNumber === undefined ? {} : { toAccountNumber: formatAccountNumber(toNumber) }),
-  amount: { value: t.amount.amount.toString(), currency: t.amount.currency },
-  createdAt: t.createdAt.toISOString(),
-});
 
 @Controller('transfers')
 @UseGuards(AuthGuard)
@@ -66,7 +46,6 @@ export class TransfersController {
 
     response.status(replayed ? 200 : 201);
     if (replayed) response.setHeader('Idempotent-Replayed', 'true');
-    const to = await this.accounts.findById(transfer.toAccountId);
-    return toView(transfer, to?.number);
+    return toTransferView(transfer, this.accounts);
   }
 }
