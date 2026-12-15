@@ -32,7 +32,7 @@ import { UsageLimiter, type CounterStore } from './usage-limiter.js';
 
 /**
  * The assistant. Needs global providers for: UNIT_OF_WORK, ACCOUNT_REPOSITORY, TRANSFER_HISTORY
- * (from the transfers persistence), DRAFT_STORE, COUNTER_STORE (assistant persistence) and
+ * (from the transfers persistence), AUTHENTICATOR (from the global auth module), DRAFT_STORE, COUNTER_STORE (assistant persistence) and
  * LANGUAGE_MODEL (any adapter that implements the provider-neutral port).
  */
 @Module({

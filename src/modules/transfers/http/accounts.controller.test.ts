@@ -134,13 +134,13 @@ describe('GET /accounts and /accounts/:id', () => {
 
   it('lets a freshly opened wallet receive a transfer', async () => {
     store.seed({ id: 'acc-alice', ownerId: 'alice', kind: 'wallet', currency: 'EUR' }, 500n);
-    const bob = (await open('bob')).body as { id: string };
+    const bob = (await open('bob')).body as { id: string; number: string };
 
     const transfer = await as('alice', http().post('/transfers'))
       .set('idempotency-key', 'k1')
       .send({
         fromAccountId: 'acc-alice',
-        toAccountId: bob.id,
+        toAccountNumber: bob.number,
         amount: { value: '120', currency: 'EUR' },
       });
     const balance = await as('bob', http().get(`/accounts/${bob.id}`));

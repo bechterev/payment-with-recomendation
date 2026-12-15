@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { money } from '../../../shared/money.js';
+import { parseAccountNumber } from '../account-number.js';
 import { decodeCursor } from './history-cursor.js';
 
 /** Amounts travel as strings of minor units: JSON numbers cannot carry int64 safely. */
@@ -11,14 +12,26 @@ const amountSchema = z.strictObject({
 export const createTransferSchema = z
   .strictObject({
     fromAccountId: z.string().min(1).max(64),
-    toAccountId: z.string().min(1).max(64),
+    /** The recipient's public number as a person writes it; internal ids are not accepted. */
+    toAccountNumber: z.string().max(40),
     amount: amountSchema,
   })
-  .transform((body) => ({
-    fromAccountId: body.fromAccountId,
-    toAccountId: body.toAccountId,
-    amount: money(BigInt(body.amount.value), body.amount.currency),
-  }));
+  .transform((body, ctx) => {
+    const toAccountNumber = parseAccountNumber(body.toAccountNumber);
+    if (toAccountNumber === undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['toAccountNumber'],
+        message: 'not a valid account number',
+      });
+      return z.NEVER;
+    }
+    return {
+      fromAccountId: body.fromAccountId,
+      toAccountNumber,
+      amount: money(BigInt(body.amount.value), body.amount.currency),
+    };
+  });
 export type CreateTransferBody = z.output<typeof createTransferSchema>;
 
 export const idempotencyKeySchema = z.string().regex(/^[A-Za-z0-9._:-]{1,128}$/);

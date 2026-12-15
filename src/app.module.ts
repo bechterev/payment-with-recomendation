@@ -1,5 +1,6 @@
 import { Module, type DynamicModule } from '@nestjs/common';
 import type { AppConfig } from './config.js';
+import { AuthModule } from './shared/http/auth.module.js';
 import {
   AssistantModule,
   AssistantMongoModule,
@@ -17,6 +18,7 @@ export class AppModule {
     return {
       module: AppModule,
       imports: [
+        AuthModule.forRoot(config.auth),
         MongoPersistenceModule.forRoot({ uri: config.mongoUri, dbName: config.mongoDb }),
         PspConfigModule.forRoot(config.pspWebhookSecret),
         TransfersModule,

@@ -17,18 +17,23 @@ docker compose up -d   # MongoDB replica set (needed for transactions)
 docker compose up -d
 export MONGODB_URI='mongodb://localhost:27017/?directConnection=true'
 export PSP_WEBHOOK_SECRET='at-least-16-characters-long'   # required, min 16 chars
+export AUTH_JWT_SECRET='at-least-32-characters-long-random-string'   # required, min 32 chars; signs and checks bearer tokens
 npm run dev            # or: npm run build && npm start
 
 # open wallets (idempotent: one wallet per owner and currency)
-curl -X POST localhost:3000/accounts -H 'x-user-id: alice' -H 'content-type: application/json' -d '{"currency":"EUR"}'
-curl -X POST localhost:3000/accounts -H 'x-user-id: bob'   -H 'content-type: application/json' -d '{"currency":"EUR"}'
-curl localhost:3000/accounts -H 'x-user-id: alice'          # list own accounts and balances
-curl 'localhost:3000/accounts/<alice-id>/history?limit=20' -H 'x-user-id: alice'   # newest first; pass nextCursor as ?cursor= for older pages
+# tokens for two users (development helper; a real login service would issue these)
+ALICE="Authorization: Bearer $(npm run --silent token -- alice)"
+BOB="Authorization: Bearer $(npm run --silent token -- bob)"
 
-# move money (use the account ids returned above)
+curl -X POST localhost:3000/accounts -H "$ALICE" -H 'content-type: application/json' -d '{"currency":"EUR"}'
+curl -X POST localhost:3000/accounts -H "$BOB" -H 'content-type: application/json' -d '{"currency":"EUR"}'
+curl localhost:3000/accounts -H "$ALICE"          # list own accounts and balances
+curl 'localhost:3000/accounts/<alice-id>/history?limit=20' -H "$ALICE"   # newest first; pass nextCursor as ?cursor= for older pages
+
+# move money (from your account id, to the recipient's public account number)
 curl -X POST localhost:3000/transfers \
-  -H 'x-user-id: alice' -H 'idempotency-key: demo-1' -H 'content-type: application/json' \
-  -d '{"fromAccountId":"<alice-id>","toAccountId":"<bob-id>","amount":{"value":"100","currency":"EUR"}}'
+  -H "$ALICE" -H 'idempotency-key: demo-1' -H 'content-type: application/json' \
+  -d '{"fromAccountId":"<alice-id>","toAccountNumber":"<bob-number>","amount":{"value":"100","currency":"EUR"}}'
 ```
 
 New wallets start empty. Fund one by simulating the payment provider (signed webhook, see ADR 0004):
@@ -44,7 +49,7 @@ curl -X POST localhost:3000/webhooks/psp -H 'content-type: application/json' \
 
 Every wallet has a public **account number** (12 digits with check digits, shown as `1234 5678 9092`, see ADR 0010). It is in the account response as `number`; this is what you give to someone who wants to pay you. The assistant names recipients only by this number.
 
-`x-user-id` is a learning stand-in for real auth (see ADR 0002).
+Authentication: every route except the PSP webhook needs `Authorization: Bearer <token>`, an HS256 token with `sub` (the user id), `iss`, `aud` and `exp`, checked against `AUTH_JWT_SECRET` (see ADR 0011). `npm run token -- alice [seconds]` prints one for development. The old `x-user-id` header is gone.
 
 Environment: `npm run start` and `npm run dev` read a `.env` file in the project root if it exists (Node 22.9+; variables already set in the shell win over the file). Start from `.env.example`.
 

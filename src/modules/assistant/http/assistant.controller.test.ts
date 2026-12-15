@@ -16,6 +16,8 @@ import { type AssistantOptions, DEFAULT_ASSISTANT_OPTIONS } from '../options.js'
 import { InMemoryCounterStore } from '../testing/in-memory-counters.js';
 import { InMemoryDraftStore } from '../testing/in-memory-drafts.js';
 import { call, callTools, say, ScriptedModel, type Step } from '../testing/scripted-model.js';
+import { AUTHENTICATOR } from '../../../shared/http/auth.guard.js';
+import { headerAuthenticator } from '../../../shared/http/testing/header-authenticator.js';
 import { N } from '../testing/numbers.js';
 import { TestClock } from '../testing/test-clock.js';
 import {
@@ -60,6 +62,7 @@ const start = async (
       { provide: DRAFT_STORE, useValue: new InMemoryDraftStore() },
       { provide: COUNTER_STORE, useValue: new InMemoryCounterStore() },
       { provide: LANGUAGE_MODEL, useValue: model },
+      { provide: AUTHENTICATOR, useValue: headerAuthenticator },
     ],
     exports: [
       UNIT_OF_WORK,
@@ -68,6 +71,7 @@ const start = async (
       DRAFT_STORE,
       COUNTER_STORE,
       LANGUAGE_MODEL,
+      AUTHENTICATOR,
     ],
   };
   const imports = withTransfers
@@ -268,7 +272,7 @@ describe('POST /assistant/messages', () => {
         replayed: false,
         transfer: {
           fromAccountId: 'wa',
-          toAccountId: 'wb',
+          toAccountNumber: '9999 9999 9951',
           amount: { value: '300', currency: 'EUR' },
         },
       });
@@ -429,7 +433,11 @@ describe('POST /assistant/messages', () => {
       .post('/transfers')
       .set('x-user-id', 'alice')
       .set('idempotency-key', 'k1')
-      .send({ fromAccountId: 'wa', toAccountId: 'wb', amount: { value: '10', currency: 'EUR' } });
+      .send({
+        fromAccountId: 'wa',
+        toAccountNumber: N.bob,
+        amount: { value: '10', currency: 'EUR' },
+      });
 
     expect(reply.status).toBe(200);
     expect(transfer.status).toBe(201);

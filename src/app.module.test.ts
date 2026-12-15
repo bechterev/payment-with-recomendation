@@ -7,7 +7,11 @@ import {
   LanguageModelModule,
 } from './modules/assistant/index.js';
 
-const base = { MONGODB_URI: 'mongodb://h', PSP_WEBHOOK_SECRET: 'a-long-enough-secret' };
+const base = {
+  MONGODB_URI: 'mongodb://h',
+  PSP_WEBHOOK_SECRET: 'a-long-enough-secret',
+  AUTH_JWT_SECRET: 'j'.repeat(40),
+};
 const nameOf = (m: unknown): string => {
   const candidate = m as { module?: { name: string }; name?: string };
   return candidate.module?.name ?? candidate.name ?? '';

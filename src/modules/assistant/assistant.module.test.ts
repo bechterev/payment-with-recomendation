@@ -1,6 +1,8 @@
 import { Module, type DynamicModule } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { describe, expect, it } from 'vitest';
+import { AUTHENTICATOR } from '../../shared/http/auth.guard.js';
+import { headerAuthenticator } from '../../shared/http/testing/header-authenticator.js';
 import {
   ACCOUNT_REPOSITORY,
   InMemoryStore,
@@ -31,6 +33,7 @@ const optionsOf = async (
       { provide: DRAFT_STORE, useValue: new InMemoryDraftStore() },
       { provide: COUNTER_STORE, useValue: new InMemoryCounterStore() },
       { provide: LANGUAGE_MODEL, useValue: new ScriptedModel([]) },
+      { provide: AUTHENTICATOR, useValue: headerAuthenticator },
     ],
     exports: [
       UNIT_OF_WORK,
@@ -39,6 +42,7 @@ const optionsOf = async (
       DRAFT_STORE,
       COUNTER_STORE,
       LANGUAGE_MODEL,
+      AUTHENTICATOR,
     ],
   };
   const ref = await Test.createTestingModule({ imports: [stores, module] }).compile();

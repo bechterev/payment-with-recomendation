@@ -92,7 +92,10 @@ export class DraftService {
     return { draft, insufficientFunds: from.balance < input.amount.amount };
   }
 
-  async confirm(userId: string, draftId: string): Promise<TransferResult> {
+  async confirm(
+    userId: string,
+    draftId: string,
+  ): Promise<TransferResult & { readonly toAccountNumber: string }> {
     const draft = await this.deps.store.get(draftId);
     // Same error for "missing" and "not yours".
     if (!draft || draft.userId !== userId) throw new DraftNotFoundError();
@@ -108,6 +111,6 @@ export class DraftService {
       amount: draft.amount,
     });
     await this.deps.store.markConfirmed(draft.id, result.transfer.id);
-    return result;
+    return { ...result, toAccountNumber: draft.toAccountNumber };
   }
 }

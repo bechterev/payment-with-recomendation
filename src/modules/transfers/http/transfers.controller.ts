@@ -9,33 +9,40 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import type { Response } from 'express';
-import { CurrentUserId, FakeAuthGuard } from '../../../shared/http/fake-auth.guard.js';
+import { AuthGuard, CurrentUserId } from '../../../shared/http/auth.guard.js';
 import type { TransferRecord } from '../ports.js';
-import { TransferService } from '../transfer-service.js';
+import { formatAccountNumber } from '../account-number.js';
+import { TransferApi } from '../transfer-api.js';
+import type { AccountRepository } from '../ports.js';
+import { ACCOUNT_REPOSITORY } from '../tokens.js';
 import { createTransferSchema, idempotencyKeySchema, type CreateTransferBody } from './schemas.js';
 
 export interface TransferView {
   readonly id: string;
   readonly status: string;
   readonly fromAccountId: string;
-  readonly toAccountId: string;
+  /** Public number of the recipient; absent only for provider accounts. */
+  readonly toAccountNumber?: string;
   readonly amount: { readonly value: string; readonly currency: string };
   readonly createdAt: string;
 }
 
-const toView = (t: TransferRecord): TransferView => ({
+const toView = (t: TransferRecord, toNumber: string | undefined): TransferView => ({
   id: t.id,
   status: t.status,
   fromAccountId: t.fromAccountId,
-  toAccountId: t.toAccountId,
+  ...(toNumber === undefined ? {} : { toAccountNumber: formatAccountNumber(toNumber) }),
   amount: { value: t.amount.amount.toString(), currency: t.amount.currency },
   createdAt: t.createdAt.toISOString(),
 });
 
 @Controller('transfers')
-@UseGuards(FakeAuthGuard)
+@UseGuards(AuthGuard)
 export class TransfersController {
-  constructor(@Inject(TransferService) private readonly transfers: TransferService) {}
+  constructor(
+    @Inject(TransferApi) private readonly transfers: TransferApi,
+    @Inject(ACCOUNT_REPOSITORY) private readonly accounts: AccountRepository,
+  ) {}
 
   @Post()
   async create(
@@ -51,7 +58,7 @@ export class TransfersController {
       );
     }
 
-    const { transfer, replayed } = await this.transfers.execute({
+    const { transfer, replayed } = await this.transfers.send({
       ownerId,
       idempotencyKey: key.data,
       ...body,
@@ -59,6 +66,7 @@ export class TransfersController {
 
     response.status(replayed ? 200 : 201);
     if (replayed) response.setHeader('Idempotent-Replayed', 'true');
-    return toView(transfer);
+    const to = await this.accounts.findById(transfer.toAccountId);
+    return toView(transfer, to?.number);
   }
 }

@@ -13,7 +13,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import type { Response } from 'express';
-import { CurrentUserId, FakeAuthGuard } from '../../../shared/http/fake-auth.guard.js';
+import { AuthGuard, CurrentUserId } from '../../../shared/http/auth.guard.js';
 import { formatAccountNumber } from '../../transfers/index.js';
 import { Agent, type AgentResult } from '../agent.js';
 import { DraftService, type Draft } from '../drafts.js';
@@ -49,7 +49,7 @@ const isServiceFailure = (result: AgentResult): boolean =>
   result.reason === 'model_unavailable' || result.reason === 'model_invalid_response';
 
 @Controller()
-@UseGuards(FakeAuthGuard)
+@UseGuards(AuthGuard)
 export class AssistantController {
   private readonly logger = new Logger('Assistant');
 
@@ -134,14 +134,14 @@ export class AssistantController {
     const id = draftIdSchema.safeParse(rawId);
     if (!id.success) throw new BadRequestException('invalid draft id');
 
-    const { transfer, replayed } = await this.drafts.confirm(userId, id.data);
+    const { transfer, replayed, toAccountNumber } = await this.drafts.confirm(userId, id.data);
     return {
       replayed,
       transfer: {
         id: transfer.id,
         status: transfer.status,
         fromAccountId: transfer.fromAccountId,
-        toAccountId: transfer.toAccountId,
+        toAccountNumber: formatAccountNumber(toAccountNumber),
         amount: { value: transfer.amount.amount.toString(), currency: transfer.amount.currency },
         createdAt: transfer.createdAt.toISOString(),
       },

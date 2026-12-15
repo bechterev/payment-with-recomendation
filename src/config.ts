@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { MIN_SECRET_LENGTH } from './shared/auth/jwt.js';
 import {
   DEFAULT_ASSISTANT_OPTIONS,
   DEFAULT_LIMITS,
@@ -16,6 +17,9 @@ const envSchema = z.object({
   MONGODB_URI: z.string().min(1),
   MONGODB_DB: z.string().min(1).default('payment_ai'),
   PSP_WEBHOOK_SECRET: z.string().min(16),
+  AUTH_JWT_SECRET: z.string().min(MIN_SECRET_LENGTH),
+  AUTH_JWT_ISSUER: optional(z.string().min(1).max(128)),
+  AUTH_JWT_AUDIENCE: optional(z.string().min(1).max(128)),
   ASSISTANT_PROVIDER: optional(z.enum(['disabled', 'openai-compatible', 'anthropic', 'http'])),
   ASSISTANT_MODEL: optional(z.string().min(1)),
   ASSISTANT_BASE_URL: optional(z.string().min(1)),
@@ -42,6 +46,8 @@ export interface AppConfig {
   readonly mongoUri: string;
   readonly mongoDb: string;
   readonly pspWebhookSecret: string;
+  /** How bearer tokens are verified (HS256, see ADR 0011). */
+  readonly auth: { readonly secret: string; readonly issuer: string; readonly audience: string };
   readonly assistant: {
     /** Undefined = the assistant is switched off and its routes do not exist. */
     readonly model: ModelConfig | undefined;
@@ -179,6 +185,11 @@ export const loadConfig = (env: Readonly<Record<string, string | undefined>>): A
     mongoUri: data.MONGODB_URI,
     mongoDb: data.MONGODB_DB,
     pspWebhookSecret: data.PSP_WEBHOOK_SECRET,
+    auth: {
+      secret: data.AUTH_JWT_SECRET,
+      issuer: data.AUTH_JWT_ISSUER ?? 'payment-ai',
+      audience: data.AUTH_JWT_AUDIENCE ?? 'payment-ai',
+    },
     assistant: {
       model,
       options: {

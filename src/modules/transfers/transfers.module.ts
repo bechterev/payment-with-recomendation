@@ -12,6 +12,7 @@ import { HistoryService } from './history-service.js';
 import type { AccountRepository, TransferHistoryRepository, UnitOfWork } from './ports.js';
 import { ACCOUNT_REPOSITORY, CLOCK, TRANSFER_HISTORY, UNIT_OF_WORK } from './tokens.js';
 import { TopUpService } from './topup-service.js';
+import { TransferApi } from './transfer-api.js';
 import { TransferService } from './transfer-service.js';
 
 /** Needs UNIT_OF_WORK, ACCOUNT_REPOSITORY, TRANSFER_HISTORY and PSP_WEBHOOK_SECRET providers from a (global) persistence module. */
@@ -23,6 +24,12 @@ import { TransferService } from './transfer-service.js';
       inject: [UNIT_OF_WORK],
       useFactory: (uow: UnitOfWork): TransferService =>
         new TransferService({ uow, clock: systemClock, newId: () => randomUUID() }),
+    },
+    {
+      provide: TransferApi,
+      inject: [TransferService, ACCOUNT_REPOSITORY],
+      useFactory: (transfers: TransferService, accounts: AccountRepository): TransferApi =>
+        new TransferApi({ transfers, accounts }),
     },
     {
       provide: AccountService,

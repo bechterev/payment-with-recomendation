@@ -44,7 +44,10 @@ const accountOut = (a: AccountView): Record<string, unknown> => ({
 const itemOut = (i: HistoryItem): Record<string, unknown> => ({
   transferId: i.transferId,
   direction: i.direction,
-  counterpartyAccountId: i.counterpartyAccountId,
+  ...(i.counterpartyNumber === undefined
+    ? {}
+    : { counterpartyNumber: formatAccountNumber(i.counterpartyNumber) }),
+  counterpartyKind: i.counterpartyKind,
   amount: { value: i.amount.amount.toString(), currency: i.amount.currency },
   status: i.status,
   createdAt: i.createdAt.toISOString(),

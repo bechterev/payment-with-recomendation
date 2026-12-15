@@ -144,14 +144,21 @@ describe('POST /webhooks/psp', () => {
     expect(res.status).toBe(404);
   });
   it('lets the credited user spend the money through the normal transfer API', async () => {
-    store.seed({ id: 'w2', ownerId: 'bob', kind: 'wallet', currency: 'EUR' }, 0n);
+    store.seed(
+      { id: 'w2', ownerId: 'bob', kind: 'wallet', currency: 'EUR', number: '999999999951' },
+      0n,
+    );
     await deliver(event());
 
     const res = await http()
       .post('/transfers')
       .set('x-user-id', 'alice')
       .set('idempotency-key', 'k1')
-      .send({ fromAccountId: 'w1', toAccountId: 'w2', amount: { value: '200', currency: 'EUR' } });
+      .send({
+        fromAccountId: 'w1',
+        toAccountNumber: '9999 9999 9951',
+        amount: { value: '200', currency: 'EUR' },
+      });
 
     expect(res.status).toBe(201);
     expect(store.balance('w1')).toBe(300n);
@@ -172,7 +179,7 @@ describe('the PSP identity cannot be claimed by a caller', () => {
       .set('idempotency-key', 'k1')
       .send({
         fromAccountId: pspAccountId('EUR'),
-        toAccountId: 'w1',
+        toAccountNumber: '999999999951',
         amount: { value: '1000', currency: 'EUR' },
       });
 

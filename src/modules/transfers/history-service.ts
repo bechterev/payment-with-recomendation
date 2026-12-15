@@ -12,7 +12,9 @@ export interface HistoryItem {
   readonly transferId: string;
   /** From the point of view of the account whose history it is. */
   readonly direction: 'in' | 'out';
-  readonly counterpartyAccountId: string;
+  /** Plain twelve digits; absent when the other side has no public number (provider accounts). */
+  readonly counterpartyNumber?: string;
+  readonly counterpartyKind: 'wallet' | 'external';
   readonly amount: Money;
   readonly status: TransferStatus;
   readonly createdAt: Date;
@@ -29,12 +31,20 @@ export interface HistoryDeps {
   readonly history: TransferHistoryRepository;
 }
 
-const toItem = (accountId: string, t: TransferRecord): HistoryItem => {
+const otherSide = (accountId: string, t: TransferRecord): string =>
+  t.fromAccountId === accountId ? t.toAccountId : t.fromAccountId;
+
+const toItem = (
+  accountId: string,
+  t: TransferRecord,
+  other: { number?: string | undefined; kind: 'wallet' | 'external' },
+): HistoryItem => {
   const outgoing = t.fromAccountId === accountId;
   return {
     transferId: t.id,
     direction: outgoing ? 'out' : 'in',
-    counterpartyAccountId: outgoing ? t.toAccountId : t.fromAccountId,
+    ...(other.number === undefined ? {} : { counterpartyNumber: other.number }),
+    counterpartyKind: other.kind,
     amount: t.amount,
     status: t.status,
     createdAt: t.createdAt,
@@ -60,8 +70,15 @@ export class HistoryService {
     });
     const page = rows.slice(0, query.limit);
     const last = page.at(-1);
+    const others = new Map<string, { number?: string | undefined; kind: 'wallet' | 'external' }>();
+    for (const id of new Set(page.map((t) => otherSide(accountId, t)))) {
+      const other = await this.deps.accounts.findById(id);
+      others.set(id, { number: other?.number, kind: other?.kind ?? 'external' });
+    }
     return {
-      items: page.map((t) => toItem(accountId, t)),
+      items: page.map((t) =>
+        toItem(accountId, t, others.get(otherSide(accountId, t)) ?? { kind: 'external' }),
+      ),
       next:
         rows.length > query.limit && last ? { createdAt: last.createdAt, id: last.id } : undefined,
     };

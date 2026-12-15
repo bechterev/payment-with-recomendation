@@ -28,8 +28,14 @@ const ids = (page: { items: { transferId: string }[] }): string[] =>
 
 beforeEach(() => {
   store = new InMemoryStore();
-  store.seed({ id: 'wa', ownerId: 'alice', kind: 'wallet', currency: 'EUR' }, 0n);
-  store.seed({ id: 'wb', ownerId: 'bob', kind: 'wallet', currency: 'EUR' }, 0n);
+  store.seed(
+    { id: 'wa', ownerId: 'alice', kind: 'wallet', currency: 'EUR', number: '100000000093' },
+    0n,
+  );
+  store.seed(
+    { id: 'wb', ownerId: 'bob', kind: 'wallet', currency: 'EUR', number: '999999999951' },
+    0n,
+  );
   store.seed({ id: 'wc', ownerId: 'carol', kind: 'wallet', currency: 'EUR' }, 0n);
   service = new HistoryService({ accounts: store.accounts, history: store.history });
 });
@@ -49,11 +55,17 @@ describe('HistoryService.list', () => {
     const bob = await service.list('bob', 'wb', { limit: 10 });
 
     expect(alice.items).toMatchObject([
-      { transferId: 't2', direction: 'in', counterpartyAccountId: 'wb', amount: money(50n, 'EUR') },
+      {
+        transferId: 't2',
+        direction: 'in',
+        counterpartyNumber: '999999999951',
+        counterpartyKind: 'wallet',
+        amount: money(50n, 'EUR'),
+      },
       {
         transferId: 't1',
         direction: 'out',
-        counterpartyAccountId: 'wb',
+        counterpartyNumber: '999999999951',
         amount: money(30n, 'EUR'),
       },
     ]);

@@ -5,6 +5,8 @@ import {
   TRANSFER_HISTORY,
   UNIT_OF_WORK,
 } from '../tokens.js';
+import { AUTHENTICATOR } from '../../../shared/http/auth.guard.js';
+import { headerAuthenticator } from '../../../shared/http/testing/header-authenticator.js';
 import type { InMemoryStore } from './in-memory.js';
 
 export const TEST_PSP_SECRET = 'test-secret-0123456789';
@@ -21,6 +23,7 @@ export const persistence = (store: InMemoryStore): DynamicModule => ({
     { provide: ACCOUNT_REPOSITORY, useValue: store.accounts },
     { provide: TRANSFER_HISTORY, useValue: store.history },
     { provide: PSP_WEBHOOK_SECRET, useValue: TEST_PSP_SECRET },
+    { provide: AUTHENTICATOR, useValue: headerAuthenticator },
   ],
-  exports: [UNIT_OF_WORK, ACCOUNT_REPOSITORY, TRANSFER_HISTORY, PSP_WEBHOOK_SECRET],
+  exports: [UNIT_OF_WORK, ACCOUNT_REPOSITORY, TRANSFER_HISTORY, PSP_WEBHOOK_SECRET, AUTHENTICATOR],
 });

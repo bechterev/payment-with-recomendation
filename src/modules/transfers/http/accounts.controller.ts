@@ -1,12 +1,12 @@
 import { Body, Controller, Get, Inject, Param, Post, Res, UseGuards } from '@nestjs/common';
 import type { Response } from 'express';
-import { CurrentUserId, FakeAuthGuard } from '../../../shared/http/fake-auth.guard.js';
+import { AuthGuard, CurrentUserId } from '../../../shared/http/auth.guard.js';
 import { AccountService } from '../account-service.js';
 import { toAccountResponse, type AccountResponse } from './account-view.js';
 import { accountIdSchema, openWalletSchema } from './schemas.js';
 
 @Controller('accounts')
-@UseGuards(FakeAuthGuard)
+@UseGuards(AuthGuard)
 export class AccountsController {
   constructor(@Inject(AccountService) private readonly accounts: AccountService) {}
 

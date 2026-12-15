@@ -33,8 +33,15 @@ interface Page {
 
 beforeEach(async () => {
   store = new InMemoryStore();
-  store.seed({ id: 'wa', ownerId: 'alice', kind: 'wallet', currency: 'EUR' }, 100n);
-  store.seed({ id: 'wb', ownerId: 'bob', kind: 'wallet', currency: 'EUR' }, 0n);
+  store.seed(
+    { id: 'wa', ownerId: 'alice', kind: 'wallet', currency: 'EUR', number: '100000000093' },
+    100n,
+  );
+  store.seed(
+    { id: 'wb', ownerId: 'bob', kind: 'wallet', currency: 'EUR', number: '999999999951' },
+    0n,
+  );
+  store.seed({ id: 'psp', ownerId: 'system:psp', kind: 'external', currency: 'EUR' }, 0n);
   const moduleRef = await Test.createTestingModule({
     imports: [TransfersModule, persistence(store)],
   }).compile();
@@ -58,7 +65,8 @@ describe('GET /accounts/:id/history', () => {
         {
           transferId: 't1',
           direction: 'out',
-          counterpartyAccountId: 'wb',
+          counterpartyNumber: '9999 9999 9951',
+          counterpartyKind: 'wallet',
           amount: { value: '25', currency: 'EUR' },
           status: 'completed',
           createdAt: '2023-11-14T22:13:20.000Z',
@@ -66,6 +74,16 @@ describe('GET /accounts/:id/history', () => {
       ],
       nextCursor: null,
     });
+  });
+  it('shows no number for a provider counterparty and never an internal id', async () => {
+    store.seedTransfer(transfer('t1', 'psp', 'wa', 1000));
+
+    const res = await get('alice', '/accounts/wa/history');
+    const [item] = (res.body as { items: Record<string, unknown>[] }).items;
+
+    expect(item).toMatchObject({ direction: 'in', counterpartyKind: 'external' });
+    expect(item).not.toHaveProperty('counterpartyNumber');
+    expect(JSON.stringify(res.body)).not.toMatch(/"psp"|"wb"/);
   });
   it('pages with the cursor and visits every transfer once', async () => {
     for (let i = 1; i <= 5; i += 1) store.seedTransfer(transfer(`t${String(i)}`, 'wa', 'wb', 1000));
@@ -94,7 +112,11 @@ describe('GET /accounts/:id/history', () => {
       .post('/transfers')
       .set('x-user-id', 'alice')
       .set('idempotency-key', 'k1')
-      .send({ fromAccountId: 'wa', toAccountId: 'wb', amount: { value: '40', currency: 'EUR' } });
+      .send({
+        fromAccountId: 'wa',
+        toAccountNumber: '999999999951',
+        amount: { value: '40', currency: 'EUR' },
+      });
 
     const alice = (await get('alice', '/accounts/wa/history')).body as Page;
     const bob = (await get('bob', '/accounts/wb/history')).body as Page;

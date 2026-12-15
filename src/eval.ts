@@ -27,6 +27,7 @@ const config = loadConfig({
   // The service's own settings are irrelevant here; the evals use no database and no webhooks.
   MONGODB_URI: 'unused',
   PSP_WEBHOOK_SECRET: 'eval-only-not-a-secret',
+  AUTH_JWT_SECRET: 'eval-only-not-a-secret-eval-only-not-a-secret',
   ...process.env,
 });
 if (config.assistant.model === undefined) {

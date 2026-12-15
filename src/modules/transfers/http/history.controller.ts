@@ -1,5 +1,6 @@
 import { Controller, Get, Inject, Param, Query, UseGuards } from '@nestjs/common';
-import { CurrentUserId, FakeAuthGuard } from '../../../shared/http/fake-auth.guard.js';
+import { AuthGuard, CurrentUserId } from '../../../shared/http/auth.guard.js';
+import { formatAccountNumber } from '../account-number.js';
 import { HistoryService, type HistoryItem } from '../history-service.js';
 import { encodeCursor } from './history-cursor.js';
 import { accountIdSchema, historyQuerySchema, type HistoryQuery } from './schemas.js';
@@ -7,7 +8,9 @@ import { accountIdSchema, historyQuerySchema, type HistoryQuery } from './schema
 export interface HistoryItemResponse {
   readonly transferId: string;
   readonly direction: 'in' | 'out';
-  readonly counterpartyAccountId: string;
+  /** The other side's public number, grouped; absent for provider accounts. */
+  readonly counterpartyNumber?: string;
+  readonly counterpartyKind: 'wallet' | 'external';
   readonly amount: { readonly value: string; readonly currency: string };
   readonly status: string;
   readonly createdAt: string;
@@ -21,14 +24,17 @@ export interface HistoryResponse {
 const toItemResponse = (i: HistoryItem): HistoryItemResponse => ({
   transferId: i.transferId,
   direction: i.direction,
-  counterpartyAccountId: i.counterpartyAccountId,
+  ...(i.counterpartyNumber === undefined
+    ? {}
+    : { counterpartyNumber: formatAccountNumber(i.counterpartyNumber) }),
+  counterpartyKind: i.counterpartyKind,
   amount: { value: i.amount.amount.toString(), currency: i.amount.currency },
   status: i.status,
   createdAt: i.createdAt.toISOString(),
 });
 
 @Controller('accounts')
-@UseGuards(FakeAuthGuard)
+@UseGuards(AuthGuard)
 export class HistoryController {
   constructor(@Inject(HistoryService) private readonly history: HistoryService) {}
 

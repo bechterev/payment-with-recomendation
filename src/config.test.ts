@@ -2,16 +2,22 @@ import { describe, expect, it } from 'vitest';
 import { loadConfig } from './config.js';
 
 const secret = 'a-long-enough-secret';
+const jwtSecret = 'j'.repeat(40);
 
 describe('loadConfig', () => {
   it('applies defaults', () => {
     expect(
-      loadConfig({ MONGODB_URI: 'mongodb://localhost:27017', PSP_WEBHOOK_SECRET: secret }),
+      loadConfig({
+        MONGODB_URI: 'mongodb://localhost:27017',
+        PSP_WEBHOOK_SECRET: secret,
+        AUTH_JWT_SECRET: jwtSecret,
+      }),
     ).toEqual({
       port: 3000,
       mongoUri: 'mongodb://localhost:27017',
       mongoDb: 'payment_ai',
       pspWebhookSecret: secret,
+      auth: { secret: jwtSecret, issuer: 'payment-ai', audience: 'payment-ai' },
       assistant: { model: undefined, options: {} },
     });
   });
@@ -22,12 +28,16 @@ describe('loadConfig', () => {
         MONGODB_URI: 'mongodb://h',
         MONGODB_DB: 'x',
         PSP_WEBHOOK_SECRET: secret,
+        AUTH_JWT_SECRET: jwtSecret,
+        AUTH_JWT_ISSUER: 'idp.example',
+        AUTH_JWT_AUDIENCE: 'payments-api',
       }),
     ).toMatchObject({
       port: 8080,
       mongoUri: 'mongodb://h',
       mongoDb: 'x',
       pspWebhookSecret: secret,
+      auth: { issuer: 'idp.example', audience: 'payments-api' },
     });
   });
   it('fails fast and names the bad variables', () => {
@@ -40,8 +50,33 @@ describe('loadConfig', () => {
     );
   });
 
+  it('requires a token secret of at least 32 characters', () => {
+    const env = { MONGODB_URI: 'mongodb://h', PSP_WEBHOOK_SECRET: secret };
+
+    expect(() => loadConfig(env)).toThrow(/AUTH_JWT_SECRET/);
+    expect(() => loadConfig({ ...env, AUTH_JWT_SECRET: 'x'.repeat(31) })).toThrow(
+      /AUTH_JWT_SECRET/,
+    );
+    expect(() => loadConfig({ ...env, AUTH_JWT_SECRET: 'x'.repeat(32) })).not.toThrow();
+  });
+  it('treats an empty issuer or audience as unset', () => {
+    const config = loadConfig({
+      MONGODB_URI: 'mongodb://h',
+      PSP_WEBHOOK_SECRET: secret,
+      AUTH_JWT_SECRET: jwtSecret,
+      AUTH_JWT_ISSUER: '',
+      AUTH_JWT_AUDIENCE: '',
+    });
+
+    expect(config.auth).toMatchObject({ issuer: 'payment-ai', audience: 'payment-ai' });
+  });
+
   describe('assistant', () => {
-    const base = { MONGODB_URI: 'mongodb://h', PSP_WEBHOOK_SECRET: secret };
+    const base = {
+      MONGODB_URI: 'mongodb://h',
+      PSP_WEBHOOK_SECRET: secret,
+      AUTH_JWT_SECRET: jwtSecret,
+    };
     const assistant = (env: Record<string, string>): ReturnType<typeof loadConfig>['assistant'] =>
       loadConfig({ ...base, ...env }).assistant;
 
