@@ -61,8 +61,7 @@ export const buildTools = (deps: ToolDeps): Tool[] => {
   return [
     defineTool({
       name: 'list_accounts',
-      description:
-        "List the user's own accounts with their current balances. Amounts are integers in minor units: 10000 EUR-minor = 100.00 EUR.",
+      description: "List the user's own accounts. balance.value is in minor units: 10000 = 100.00.",
       effect: 'read',
       input: z.strictObject({}),
       run: async (ctx) => ({ accounts: (await deps.accounts.list(ctx.userId)).map(accountOut) }),
@@ -76,8 +75,7 @@ export const buildTools = (deps: ToolDeps): Tool[] => {
     }),
     defineTool({
       name: 'list_history',
-      description:
-        "List the most recent transfers of one of the user's accounts, newest first. For totals use spending_summary instead of adding numbers yourself.",
+      description: "List the most recent transfers of one of the user's accounts, newest first.",
       effect: 'read',
       input: z.strictObject({
         accountId,
@@ -91,7 +89,7 @@ export const buildTools = (deps: ToolDeps): Tool[] => {
     defineTool({
       name: 'spending_summary',
       description:
-        "Totals of money sent (out) and received (in) by one of the user's accounts over the last N days. Computed exactly by the server; never compute totals yourself.",
+        "Totals of money sent (out) and received (in) by one of the user's accounts over the last N days, computed by the server.",
       effect: 'read',
       input: z.strictObject({ accountId, days: z.number().int().min(1).max(90) }),
       run: async (ctx, input) => {
@@ -151,7 +149,7 @@ export const buildTools = (deps: ToolDeps): Tool[] => {
         'Prepare a transfer for the user to review. Moves no money: the user confirms it in the app.',
       effect: 'draft',
       input: z.strictObject({
-        fromAccountId: accountId,
+        fromAccountId: accountId.describe('id from list_accounts, not the number'),
         toAccountNumber: z
           .string()
           .max(40)
@@ -168,6 +166,7 @@ export const buildTools = (deps: ToolDeps): Tool[] => {
         return {
           draftId: draft.id,
           recipientAccountNumber: formatAccountNumber(draft.toAccountNumber),
+          ...(draft.toHolder === undefined ? {} : { recipientName: draft.toHolder }),
           status: 'awaiting_user_confirmation',
           expiresAt: draft.expiresAt.toISOString(),
           insufficientFunds,

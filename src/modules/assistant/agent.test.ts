@@ -491,7 +491,10 @@ describe('guard: bad tool calls become data for the model, not crashes', () => {
 
     await ask(agent);
 
-    expect(lastToolContent(model)).toEqual({ error: 'account_not_found' });
+    expect(lastToolContent(model)).toEqual({
+      error: 'account_not_found',
+      detail: 'Call list_accounts and use the id field.',
+    });
   });
   it('hides the message of an unexpected error from the model and the user', async () => {
     const { agent, model } = agentWith([callTools(call('c1', 'boom', {})), say('sorry')]);
@@ -690,6 +693,7 @@ const realTools = (store: InMemoryStore): Tool[] => {
       store: new InMemoryDraftStore(),
       accounts,
       recipients: store.accounts,
+      profiles: store.profiles,
       transfers: new TransferService({ uow: store.uow, clock, newId }),
       clock,
       newId,

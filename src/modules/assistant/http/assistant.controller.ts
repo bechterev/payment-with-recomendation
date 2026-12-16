@@ -25,6 +25,8 @@ export interface DraftResponse {
   readonly fromAccountId: string;
   /** The recipient's public number, in groups of four. The internal id is never shown. */
   readonly toAccountNumber: string;
+  /** Masked name of the recipient, when they have set one. */
+  readonly toHolder?: string;
   readonly amount: { readonly value: string; readonly currency: string };
   readonly status: string;
   readonly expiresAt: string;
@@ -34,6 +36,7 @@ const toDraftResponse = (d: Draft): DraftResponse => ({
   id: d.id,
   fromAccountId: d.fromAccountId,
   toAccountNumber: formatAccountNumber(d.toAccountNumber),
+  ...(d.toHolder === undefined ? {} : { toHolder: d.toHolder }),
   amount: { value: d.amount.amount.toString(), currency: d.amount.currency },
   status: d.status,
   expiresAt: d.expiresAt.toISOString(),

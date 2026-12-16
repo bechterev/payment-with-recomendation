@@ -44,10 +44,34 @@ beforeEach(() => {
     store: new InMemoryDraftStore(),
     accounts: new AccountService({ accounts: store.accounts, clock, newId }),
     recipients: store.accounts,
+    profiles: store.profiles,
     transfers: new TransferService({ uow: store.uow, clock, newId }),
     clock,
     newId,
     ttlMs: TTL,
+  });
+});
+
+describe('DraftService.create: who is the recipient', () => {
+  it('records the recipient’s masked name so the user can check who gets the money', async () => {
+    await store.profiles.set('bob', 'Bob Middle Keller');
+
+    const { draft } = await drafts.create('alice', input());
+
+    expect(draft.toHolder).toBe('Bob K.');
+    expect(draft.toHolder).not.toMatch(/Middle|eller/);
+  });
+  it('leaves the name out when the recipient has not set one', async () => {
+    const { draft } = await drafts.create('alice', input());
+
+    expect(draft).not.toHaveProperty('toHolder');
+  });
+  it('does not take the name from anyone but the account’s owner', async () => {
+    await store.profiles.set('alice', 'Alice Smith');
+
+    const { draft } = await drafts.create('alice', input());
+
+    expect(draft).not.toHaveProperty('toHolder');
   });
 });
 

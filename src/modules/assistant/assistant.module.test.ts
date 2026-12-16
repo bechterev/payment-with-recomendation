@@ -5,6 +5,7 @@ import { AUTHENTICATOR } from '../../shared/http/auth.guard.js';
 import { headerAuthenticator } from '../../shared/http/testing/header-authenticator.js';
 import {
   ACCOUNT_REPOSITORY,
+  PROFILE_REPOSITORY,
   InMemoryStore,
   TRANSFER_HISTORY,
   UNIT_OF_WORK,
@@ -30,6 +31,7 @@ const optionsOf = async (
       { provide: UNIT_OF_WORK, useValue: store.uow },
       { provide: ACCOUNT_REPOSITORY, useValue: store.accounts },
       { provide: TRANSFER_HISTORY, useValue: store.history },
+      { provide: PROFILE_REPOSITORY, useValue: store.profiles },
       { provide: DRAFT_STORE, useValue: new InMemoryDraftStore() },
       { provide: COUNTER_STORE, useValue: new InMemoryCounterStore() },
       { provide: LANGUAGE_MODEL, useValue: new ScriptedModel([]) },
@@ -39,6 +41,7 @@ const optionsOf = async (
       UNIT_OF_WORK,
       ACCOUNT_REPOSITORY,
       TRANSFER_HISTORY,
+      PROFILE_REPOSITORY,
       DRAFT_STORE,
       COUNTER_STORE,
       LANGUAGE_MODEL,

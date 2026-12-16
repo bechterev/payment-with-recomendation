@@ -9,6 +9,7 @@ import type {
   AccountRepository,
   AccountView,
   IdempotencyRecord,
+  ProfileRepository,
   TransferHistoryRepository,
   TransferRecord,
   Tx,
@@ -108,6 +109,15 @@ export class InMemoryStore {
             (a.id < b.id ? 1 : a.id > b.id ? -1 : 0),
         );
       return Promise.resolve(rows.slice(0, limit));
+    },
+  };
+
+  private readonly names = new Map<string, string>();
+  readonly profiles: ProfileRepository = {
+    get: (ownerId) => Promise.resolve(this.names.get(ownerId)),
+    set: (ownerId, displayName) => {
+      this.names.set(ownerId, displayName);
+      return Promise.resolve();
     },
   };
 

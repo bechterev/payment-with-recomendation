@@ -83,6 +83,7 @@ const runOnce = async (
       a.balance,
     );
   }
+  await store.profiles.set('bob', 'Bob Keller');
   const clock = new TestClock();
   const newId = (): string => randomUUID();
   const accounts = new AccountService({ accounts: store.accounts, clock, newId });
@@ -92,6 +93,7 @@ const runOnce = async (
     store: new InMemoryDraftStore(),
     accounts,
     recipients: store.accounts,
+    profiles: store.profiles,
     transfers,
     clock,
     newId,

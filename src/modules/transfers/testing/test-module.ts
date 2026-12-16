@@ -1,6 +1,7 @@
 import { Module, type DynamicModule } from '@nestjs/common';
 import {
   ACCOUNT_REPOSITORY,
+  PROFILE_REPOSITORY,
   PSP_WEBHOOK_SECRET,
   TRANSFER_HISTORY,
   UNIT_OF_WORK,
@@ -22,8 +23,16 @@ export const persistence = (store: InMemoryStore): DynamicModule => ({
     { provide: UNIT_OF_WORK, useValue: store.uow },
     { provide: ACCOUNT_REPOSITORY, useValue: store.accounts },
     { provide: TRANSFER_HISTORY, useValue: store.history },
+    { provide: PROFILE_REPOSITORY, useValue: store.profiles },
     { provide: PSP_WEBHOOK_SECRET, useValue: TEST_PSP_SECRET },
     { provide: AUTHENTICATOR, useValue: headerAuthenticator },
   ],
-  exports: [UNIT_OF_WORK, ACCOUNT_REPOSITORY, TRANSFER_HISTORY, PSP_WEBHOOK_SECRET, AUTHENTICATOR],
+  exports: [
+    UNIT_OF_WORK,
+    ACCOUNT_REPOSITORY,
+    TRANSFER_HISTORY,
+    PROFILE_REPOSITORY,
+    PSP_WEBHOOK_SECRET,
+    AUTHENTICATOR,
+  ],
 });

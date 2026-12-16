@@ -2,8 +2,10 @@ import type { Clock } from '../../shared/clock.js';
 import type { Money } from '../../shared/money.js';
 import {
   CurrencyMismatchError,
+  maskName,
   parseAccountNumber,
   type AccountRepository,
+  type ProfileRepository,
   type AccountService,
   type TransferResult,
   type TransferService,
@@ -22,6 +24,8 @@ export interface Draft {
   readonly toAccountId: string;
   /** What the user sees and confirms: the recipient's public number (plain digits). */
   readonly toAccountNumber: string;
+  /** The recipient's name in masked form ("Bob K."), when they have set one: lets the user check who is paid. */
+  readonly toHolder?: string;
   readonly amount: Money;
   readonly createdAt: Date;
   readonly expiresAt: Date;
@@ -48,6 +52,8 @@ export interface DraftDeps {
   readonly accounts: AccountService;
   /** Looks up the recipient (usually someone else's account) so a draft that cannot succeed is never offered. */
   readonly recipients: Pick<AccountRepository, 'findByNumber'>;
+  /** Display names, to show the recipient in masked form. */
+  readonly profiles: Pick<ProfileRepository, 'get'>;
   readonly transfers: TransferService;
   readonly clock: Clock;
   readonly newId: () => string;
@@ -76,6 +82,7 @@ export class DraftService {
     }
     if (to.id === from.id)
       throw new InvalidDraftError('source and destination are the same account');
+    const name = await this.deps.profiles.get(to.ownerId);
     const createdAt = this.deps.clock.now();
     const draft: Draft = {
       id: this.deps.newId(),
@@ -83,6 +90,7 @@ export class DraftService {
       fromAccountId: input.fromAccountId,
       toAccountId: to.id,
       toAccountNumber: toNumber,
+      ...(name === undefined ? {} : { toHolder: maskName(name) }),
       amount: input.amount,
       createdAt,
       expiresAt: new Date(createdAt.getTime() + this.deps.ttlMs),

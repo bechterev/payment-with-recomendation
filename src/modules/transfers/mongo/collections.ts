@@ -36,6 +36,12 @@ export interface TransferDoc {
   refundedMinor?: bigint;
   reason?: string;
 }
+export interface ProfileDoc {
+  /** The user id. */
+  _id: string;
+  displayName: string;
+  updatedAt: Date;
+}
 export interface IdempotencyDoc {
   ownerId: string;
   key: string;
@@ -48,6 +54,7 @@ export interface Collections {
   readonly ledgerEntries: Collection<LedgerEntryDoc>;
   readonly transfers: Collection<TransferDoc>;
   readonly idempotency: Collection<IdempotencyDoc>;
+  readonly profiles: Collection<ProfileDoc>;
 }
 
 export const collectionsOf = (db: Db): Collections => ({
@@ -55,4 +62,5 @@ export const collectionsOf = (db: Db): Collections => ({
   ledgerEntries: db.collection<LedgerEntryDoc>('ledger_entries'),
   transfers: db.collection<TransferDoc>('transfers'),
   idempotency: db.collection<IdempotencyDoc>('idempotency_keys'),
+  profiles: db.collection<ProfileDoc>('profiles'),
 });

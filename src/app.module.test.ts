@@ -19,6 +19,14 @@ const nameOf = (m: unknown): string => {
 const moduleNames = (env: Record<string, string>): string[] =>
   (AppModule.register(loadConfig({ ...base, ...env })).imports ?? []).map(nameOf);
 
+describe('AppModule.register: always on', () => {
+  it('has authentication and observability whatever else is configured', () => {
+    const names = moduleNames({});
+
+    expect(names).toEqual(expect.arrayContaining(['AuthModule', 'ObservabilityModule']));
+  });
+});
+
 describe('AppModule.register', () => {
   it('leaves the assistant out when no model is configured', () => {
     const names = moduleNames({});

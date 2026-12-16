@@ -64,6 +64,10 @@ export class RolesGuard implements CanActivate {
   }
 }
 
+/** The user the guard authenticated for this request, if it ran. Read-only; for logging. */
+export const authenticatedUserId = (request: Request): string | undefined =>
+  (request as AuthedRequest).userId;
+
 export const CurrentUserId = createParamDecorator(
   (_data: unknown, context: ExecutionContext): string => {
     const userId = context.switchToHttp().getRequest<AuthedRequest>().userId;

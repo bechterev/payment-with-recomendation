@@ -5,6 +5,7 @@ import request from 'supertest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   ACCOUNT_REPOSITORY,
+  PROFILE_REPOSITORY,
   InMemoryStore,
   PspConfigModule,
   TRANSFER_HISTORY,
@@ -59,6 +60,7 @@ const start = async (
       { provide: UNIT_OF_WORK, useValue: store.uow },
       { provide: ACCOUNT_REPOSITORY, useValue: store.accounts },
       { provide: TRANSFER_HISTORY, useValue: store.history },
+      { provide: PROFILE_REPOSITORY, useValue: store.profiles },
       { provide: DRAFT_STORE, useValue: new InMemoryDraftStore() },
       { provide: COUNTER_STORE, useValue: new InMemoryCounterStore() },
       { provide: LANGUAGE_MODEL, useValue: model },
@@ -68,6 +70,7 @@ const start = async (
       UNIT_OF_WORK,
       ACCOUNT_REPOSITORY,
       TRANSFER_HISTORY,
+      PROFILE_REPOSITORY,
       DRAFT_STORE,
       COUNTER_STORE,
       LANGUAGE_MODEL,
@@ -112,7 +115,13 @@ interface Chat {
   status: string;
   reason: string | null;
   reply: string;
-  drafts: { id: string; status: string; amount: { value: string }; expiresAt: string }[];
+  drafts: {
+    id: string;
+    status: string;
+    amount: { value: string };
+    expiresAt: string;
+    toHolder?: string;
+  }[];
   usage: { totalTokens: number };
 }
 const draftFlow = (cents = '300'): Step[] => [
@@ -235,7 +244,10 @@ describe('POST /assistant/messages', () => {
     await chat(r, 'alice');
 
     const toolMessage = r.model.requests[1]?.messages.find((m) => m.role === 'tool');
-    expect(toolMessage && JSON.parse(toolMessage.content)).toEqual({ error: 'account_not_found' });
+    expect(toolMessage && JSON.parse(toolMessage.content)).toEqual({
+      error: 'account_not_found',
+      detail: 'Call list_accounts and use the id field.',
+    });
   });
 
   describe('drafts', () => {
@@ -258,6 +270,23 @@ describe('POST /assistant/messages', () => {
       expect(r.store.balance('wa')).toBe(1000n);
       expect(r.store.transferCount()).toBe(0);
       expect(JSON.stringify(res.body)).not.toMatch(/userId|ownerId/);
+    });
+    it('shows the recipient’s masked name next to the number, so the user can check who is paid', async () => {
+      const r = await start(draftFlow());
+      await r.store.profiles.set('bob', 'Bob Middle Keller');
+
+      const res = await chat(r, 'alice');
+      const [draft] = (res.body as Chat).drafts;
+
+      expect(draft).toMatchObject({ toAccountNumber: '9999 9999 9951', toHolder: 'Bob K.' });
+      expect(JSON.stringify(res.body)).not.toMatch(/Middle|Keller/);
+    });
+    it('leaves the name out when the recipient has none', async () => {
+      const r = await start(draftFlow());
+
+      const [draft] = ((await chat(r, 'alice')).body as Chat).drafts;
+
+      expect(draft).not.toHaveProperty('toHolder');
     });
     it('moves money only when the user confirms, and only once', async () => {
       const r = await start(draftFlow());

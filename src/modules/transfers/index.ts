@@ -10,7 +10,14 @@ export { TransferService } from './transfer-service.js';
 export { TransferApi } from './transfer-api.js';
 export { RefundService, ReversalService } from './adjustments.js';
 export type { TransferCommand, TransferDeps, TransferResult } from './transfer-service.js';
-export { ACCOUNT_REPOSITORY, MONGO_CLIENT, TRANSFER_HISTORY, UNIT_OF_WORK } from './tokens.js';
+export {
+  ACCOUNT_REPOSITORY,
+  MONGO_CLIENT,
+  PROFILE_REPOSITORY,
+  TRANSFER_HISTORY,
+  UNIT_OF_WORK,
+} from './tokens.js';
+export { maskName, parseDisplayName } from './profile.js';
 export { TransfersModule } from './transfers.module.js';
 export { MongoPersistenceModule } from './mongo/persistence.module.js';
 export { PspConfigModule } from './psp-config.module.js';
@@ -21,6 +28,7 @@ export type {
   AccountRepository,
   AccountView,
   HistoryCursor,
+  ProfileRepository,
   TransferHistoryRepository,
 } from './ports.js';
 export { DomainExceptionFilter } from './http/domain-exception.filter.js';

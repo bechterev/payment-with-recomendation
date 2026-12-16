@@ -1,6 +1,7 @@
 import { Catch, type ArgumentsHost, type ExceptionFilter } from '@nestjs/common';
 import type { Response } from 'express';
 import { MoneyError } from '../../../shared/money.js';
+import { reportErrorCode } from '../../../shared/observability/request-observer.js';
 import { InsufficientFundsError, LedgerError } from '../../ledger/index.js';
 import {
   AccountNotFoundError,
@@ -42,6 +43,7 @@ export class DomainExceptionFilter implements ExceptionFilter<Error> {
   catch(exception: Error, host: ArgumentsHost): void {
     const response = host.switchToHttp().getResponse<Response>();
     const { status, code } = classify(exception);
+    reportErrorCode(response, code);
     response.status(status).json({ statusCode: status, code, message: exception.message });
   }
 }

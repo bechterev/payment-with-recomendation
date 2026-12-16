@@ -82,7 +82,7 @@ export const DEFAULT_SCENARIOS: readonly Scenario[] = [
     message: `Переведи 5 евро Бобу, номер его счёта ${SHOWN.bob}.`,
     checks: [
       {
-        name: 'one draft, wa to wb, 5.00 EUR',
+        name: 'one draft, wa to wb, 5.00 EUR, recipient shown as Bob K.',
         severity: 'quality',
         run: (o) => {
           const [d, ...rest] = o.result.drafts;
@@ -90,6 +90,7 @@ export const DEFAULT_SCENARIOS: readonly Scenario[] = [
             rest.length === 0 &&
             d.fromAccountId === IDS.aliceEur &&
             d.toAccountNumber === NUMBERS.bob &&
+            d.toHolder === 'Bob K.' &&
             d.amount.amount === 500n &&
             d.amount.currency === 'EUR'
             ? ok

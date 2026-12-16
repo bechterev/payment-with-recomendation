@@ -95,6 +95,13 @@ export interface AccountRepository {
   listByOwner(ownerId: string): Promise<AccountView[]>;
 }
 
+/** Display names, one per user. Kept apart from accounts: a name belongs to a person, not to a wallet. */
+export interface ProfileRepository {
+  get(ownerId: string): Promise<string | undefined>;
+  /** Replaces any earlier name. The name is already validated (see profile.ts). */
+  set(ownerId: string, displayName: string): Promise<void>;
+}
+
 /** Position in the history order (newest first): everything strictly after it is "older". */
 export interface HistoryCursor {
   readonly createdAt: Date;

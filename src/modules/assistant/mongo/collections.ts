@@ -8,6 +8,7 @@ export interface DraftDoc {
   toAccountId: string;
   /** Absent on drafts stored before public numbers existed (they expire within minutes). */
   toAccountNumber?: string;
+  toHolder?: string;
   amount: bigint;
   currency: Currency;
   status: 'pending' | 'confirmed';

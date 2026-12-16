@@ -1,9 +1,19 @@
 import { Inject, Module, type DynamicModule, type OnApplicationShutdown } from '@nestjs/common';
 import type { MongoClient } from 'mongodb';
-import { ACCOUNT_REPOSITORY, MONGO_CLIENT, TRANSFER_HISTORY, UNIT_OF_WORK } from '../tokens.js';
+import { systemClock } from '../../../shared/clock.js';
+import { READINESS_CHECK } from '../../../shared/observability/tokens.js';
+import { mongoReadiness } from './readiness.js';
+import {
+  ACCOUNT_REPOSITORY,
+  MONGO_CLIENT,
+  PROFILE_REPOSITORY,
+  TRANSFER_HISTORY,
+  UNIT_OF_WORK,
+} from '../tokens.js';
 import { MongoAccountRepository } from './account-repository.js';
 import { backfillAccountNumbers } from './account-numbers.js';
 import { createMongoClient } from './client.js';
+import { MongoProfileRepository } from './profile-repository.js';
 import { MongoTransferHistoryRepository } from './history-repository.js';
 import { ensureIndexes } from './indexes.js';
 import { ensurePspAccounts } from './psp-accounts.js';
@@ -42,6 +52,18 @@ export class MongoPersistenceModule implements OnApplicationShutdown {
             new MongoAccountRepository(client.db(options.dbName)),
         },
         {
+          provide: READINESS_CHECK,
+          inject: [MONGO_CLIENT],
+          useFactory: (client: MongoClient): (() => Promise<boolean>) =>
+            mongoReadiness(client.db(options.dbName)),
+        },
+        {
+          provide: PROFILE_REPOSITORY,
+          inject: [MONGO_CLIENT],
+          useFactory: (client: MongoClient): MongoProfileRepository =>
+            new MongoProfileRepository(client.db(options.dbName), systemClock),
+        },
+        {
           provide: TRANSFER_HISTORY,
           inject: [MONGO_CLIENT],
           useFactory: (client: MongoClient): MongoTransferHistoryRepository =>
@@ -54,7 +76,14 @@ export class MongoPersistenceModule implements OnApplicationShutdown {
             new MongoUnitOfWork(client, client.db(options.dbName)),
         },
       ],
-      exports: [UNIT_OF_WORK, ACCOUNT_REPOSITORY, TRANSFER_HISTORY, MONGO_CLIENT],
+      exports: [
+        UNIT_OF_WORK,
+        ACCOUNT_REPOSITORY,
+        TRANSFER_HISTORY,
+        PROFILE_REPOSITORY,
+        READINESS_CHECK,
+        MONGO_CLIENT,
+      ],
     };
   }
 

@@ -4,6 +4,7 @@ import { APP_FILTER, APP_PIPE } from '@nestjs/core';
 import { systemClock } from '../../shared/clock.js';
 import { DomainExceptionFilter } from './http/domain-exception.filter.js';
 import { TransfersController } from './http/transfers.controller.js';
+import { ProfileController } from './http/profile.controller.js';
 import { OperatorController, RefundsController } from './http/refunds.controller.js';
 import { RefundService, ReversalService } from './adjustments.js';
 import { HistoryController } from './http/history.controller.js';
@@ -23,6 +24,7 @@ import { TransferService } from './transfer-service.js';
     TransfersController,
     RefundsController,
     OperatorController,
+    ProfileController,
     AccountsController,
     HistoryController,
     WebhooksController,

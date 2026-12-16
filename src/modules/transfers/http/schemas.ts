@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { money } from '../../../shared/money.js';
 import { parseAccountNumber } from '../account-number.js';
+import { parseDisplayName } from '../profile.js';
 import { decodeCursor } from './history-cursor.js';
 
 /** Amounts travel as strings of minor units: JSON numbers cannot carry int64 safely. */
@@ -48,6 +49,30 @@ export const reversalSchema = z.strictObject({
   reason: z.string().trim().min(1).max(200),
 });
 export type ReversalBody = z.output<typeof reversalSchema>;
+
+export const profileSchema = z
+  .strictObject({ displayName: z.string().max(200) })
+  .transform((body, ctx) => {
+    const displayName = parseDisplayName(body.displayName);
+    if (displayName === undefined) {
+      ctx.addIssue({ code: 'custom', path: ['displayName'], message: 'not a valid name' });
+      return z.NEVER;
+    }
+    return { displayName };
+  });
+export type ProfileBody = z.output<typeof profileSchema>;
+
+export const lookupQuerySchema = z
+  .strictObject({ number: z.string().max(40) })
+  .transform((query, ctx) => {
+    const number = parseAccountNumber(query.number);
+    if (number === undefined) {
+      ctx.addIssue({ code: 'custom', path: ['number'], message: 'not a valid account number' });
+      return z.NEVER;
+    }
+    return { number };
+  });
+export type LookupQuery = z.output<typeof lookupQuerySchema>;
 
 export const idempotencyKeySchema = z.string().regex(/^[A-Za-z0-9._:-]{1,128}$/);
 

@@ -49,6 +49,10 @@ curl -X POST localhost:3000/webhooks/psp -H 'content-type: application/json' \
 
 Every wallet has a public **account number** (12 digits with check digits, shown as `1234 5678 9092`, see ADR 0010). It is in the account response as `number`; this is what you give to someone who wants to pay you. The assistant names recipients only by this number.
 
+Names and checks (ADR 0014): `PUT /profile {"displayName":"Bob Keller"}` sets your name; others see only `Bob K.`. Before paying, `GET /accounts/lookup?number=<number>` shows the currency and the masked holder, and assistant drafts show the holder next to the number.
+
+Operations (ADR 0013): every response has `x-request-id`; one JSON log line per request on stdout; `GET /health` and `GET /health/ready` for probes; `GET /metrics` (Prometheus format, operator token) for request counts, durations and domain error codes.
+
 Corrections (ADR 0012). A refund and a reversal are new transfers in the opposite direction; nothing already written is changed:
 
 ```

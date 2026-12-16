@@ -61,6 +61,7 @@ const build = (maxScan?: number): Tool[] => {
       store: new InMemoryDraftStore(),
       accounts,
       recipients: store.accounts,
+      profiles: store.profiles,
       transfers: new TransferService({ uow: store.uow, clock, newId }),
       clock,
       newId,
@@ -289,6 +290,16 @@ describe('draft_transfer', () => {
     expect(out['draftId']).toBe(ctx.drafts[0]?.id);
     expect(store.balance('wa')).toBe(1000n);
     expect(store.transferCount()).toBe(0);
+  });
+  it('tells the model who the recipient is, by masked name, when there is one', async () => {
+    await store.profiles.set('bob', 'Bob Keller');
+
+    const out = await ok('draft_transfer', args());
+
+    expect(out).toMatchObject({ recipientName: 'Bob K.' });
+  });
+  it('says nothing about a name when the recipient has none', async () => {
+    expect(await ok('draft_transfer', args())).not.toHaveProperty('recipientName');
   });
   it('flags a draft the balance cannot cover', async () => {
     expect(
