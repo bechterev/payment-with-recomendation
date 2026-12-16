@@ -16,5 +16,5 @@ An account number is easy to mistype or to be tricked into (a scam can hand a vi
 ## Limits
 
 - The name is self-declared, not verified (no KYC): it helps against typos and sloppy scams, not against a recipient who lies about their name.
-- `lookup` lets any signed-in user learn the masked name behind a valid number. The numbers are random and 10 digits long, but there is no rate limit on lookups yet; add one before this faces the public.
+- `lookup` lets any signed-in user learn the masked name behind a valid number. The numbers are random and 10 digits long, and lookups are limited to 20 per minute per user (ADR 0015); many accounts still mean many budgets.
 - No "name does not match" check (the payer typing the expected name); the user compares by eye.

@@ -17,6 +17,8 @@ import {
   RolesGuard,
 } from '../../../shared/http/auth.guard.js';
 import { RefundService, ReversalService } from '../adjustments.js';
+import { RateLimit, RateLimitGuard } from '../../../shared/rate-limit/rate-limit.guard.js';
+import { RATE_RULES } from './rate-rules.js';
 import type { AccountRepository } from '../ports.js';
 import { ACCOUNT_REPOSITORY } from '../tokens.js';
 import {
@@ -41,7 +43,7 @@ const keyOrThrow = (raw: string | undefined): string => {
 
 /** The recipient of a payment sends all or part of it back. */
 @Controller('transfers')
-@UseGuards(AuthGuard)
+@UseGuards(AuthGuard, RateLimitGuard)
 export class RefundsController {
   constructor(
     @Inject(RefundService) private readonly refunds: RefundService,
@@ -49,6 +51,7 @@ export class RefundsController {
   ) {}
 
   @Post(':id/refund')
+  @RateLimit(RATE_RULES.refund)
   async refund(
     @CurrentUserId() ownerId: string,
     @Param('id', { schema: accountIdSchema }) id: string,
@@ -70,7 +73,7 @@ export class RefundsController {
 
 /** Operator tools. Every route here needs the `operator` role. */
 @Controller('operator')
-@UseGuards(AuthGuard, RolesGuard)
+@UseGuards(AuthGuard, RolesGuard, RateLimitGuard)
 export class OperatorController {
   constructor(
     @Inject(ReversalService) private readonly reversals: ReversalService,
@@ -79,6 +82,7 @@ export class OperatorController {
 
   @Post('transfers/:id/reverse')
   @RequireRole('operator')
+  @RateLimit(RATE_RULES.reversal)
   async reverse(
     @CurrentUserId() operatorId: string,
     @Param('id', { schema: accountIdSchema }) id: string,

@@ -11,6 +11,8 @@ import {
 } from '@nestjs/common';
 import type { Request } from 'express';
 import type { Clock } from '../../../shared/clock.js';
+import { ChargebackService } from '../adjustments.js';
+import { AlreadyReversedError } from '../errors.js';
 import { verifySignature } from '../psp-signature.js';
 import { CLOCK, PSP_WEBHOOK_SECRET } from '../tokens.js';
 import { TopUpService } from '../topup-service.js';
@@ -23,6 +25,7 @@ const TOLERANCE_SECONDS = 300;
 export class WebhooksController {
   constructor(
     @Inject(TopUpService) private readonly topUp: TopUpService,
+    @Inject(ChargebackService) private readonly chargebacks: ChargebackService,
     @Inject(PSP_WEBHOOK_SECRET) private readonly secret: string,
     @Inject(CLOCK) private readonly clock: Clock,
   ) {}
@@ -33,7 +36,7 @@ export class WebhooksController {
   async receive(
     @Req() request: RawBodyRequest<Request>,
     @Headers('x-psp-signature') signature: string | undefined,
-  ): Promise<{ status: 'credited' | 'duplicate' }> {
+  ): Promise<{ status: 'credited' | 'charged_back' | 'already_reversed' | 'duplicate' }> {
     const rawBody = request.rawBody;
     const authentic =
       rawBody !== undefined &&
@@ -50,6 +53,20 @@ export class WebhooksController {
     const event = pspEventSchema.safeParse(request.body);
     if (!event.success) throw new BadRequestException('invalid event');
 
+    if (event.data.kind === 'chargeback') {
+      try {
+        const { replayed } = await this.chargebacks.execute({
+          eventId: event.data.id,
+          paymentEventId: event.data.paymentEventId,
+          amount: event.data.amount,
+        });
+        return { status: replayed ? 'duplicate' : 'charged_back' };
+      } catch (error) {
+        // Acknowledged (2xx), or the provider would retry for days a dispute that needs no action.
+        if (error instanceof AlreadyReversedError) return { status: 'already_reversed' };
+        throw error;
+      }
+    }
     const { replayed } = await this.topUp.credit(event.data);
     return { status: replayed ? 'duplicate' : 'credited' };
   }

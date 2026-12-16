@@ -13,11 +13,13 @@ import { AuthGuard, CurrentUserId } from '../../../shared/http/auth.guard.js';
 import { TransferApi } from '../transfer-api.js';
 import type { AccountRepository } from '../ports.js';
 import { ACCOUNT_REPOSITORY } from '../tokens.js';
+import { RateLimit, RateLimitGuard } from '../../../shared/rate-limit/rate-limit.guard.js';
+import { RATE_RULES } from './rate-rules.js';
 import { toTransferView, type TransferView } from './transfer-view.js';
 import { createTransferSchema, idempotencyKeySchema, type CreateTransferBody } from './schemas.js';
 
 @Controller('transfers')
-@UseGuards(AuthGuard)
+@UseGuards(AuthGuard, RateLimitGuard)
 export class TransfersController {
   constructor(
     @Inject(TransferApi) private readonly transfers: TransferApi,
@@ -25,6 +27,7 @@ export class TransfersController {
   ) {}
 
   @Post()
+  @RateLimit(RATE_RULES.transfer)
   async create(
     @CurrentUserId() ownerId: string,
     @Headers('idempotency-key') rawKey: string | undefined,

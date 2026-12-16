@@ -4,8 +4,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { systemClock } from '../../../shared/clock.js';
 import { money } from '../../../shared/money.js';
 import { balanceOf, InsufficientFundsError, type LedgerEntry } from '../../ledger/index.js';
-import { RefundService, ReversalService } from '../adjustments.js';
+import { ChargebackService, RefundService, ReversalService } from '../adjustments.js';
 import { NotReversibleError, RefundTooLargeError } from '../errors.js';
+import { PSP_OWNER, TopUpService } from '../topup-service.js';
 import { TransferService } from '../transfer-service.js';
 import { createMongoClient } from './client.js';
 import { collectionsOf, type Collections } from './collections.js';
@@ -23,6 +24,8 @@ let c: Collections;
 let transfers: TransferService;
 let refunds: RefundService;
 let reversals: ReversalService;
+let chargebacks: ChargebackService;
+let topUps: TopUpService;
 
 const balanceDoc = async (id: string): Promise<bigint> =>
   (await c.accounts.findOne({ _id: id }))?.balance ?? 0n;
@@ -72,6 +75,7 @@ beforeEach(async () => {
     { ...base, _id: 'acc-alice', ownerId: 'alice', balance: 1000n },
     { ...base, _id: 'acc-bob', ownerId: 'bob', balance: 0n },
     { ...base, _id: 'acc-carol', ownerId: 'carol', balance: 0n },
+    { ...base, _id: 'psp-EUR', ownerId: PSP_OWNER, kind: 'external', balance: 0n },
   ]);
   const deps = {
     uow: new MongoUnitOfWork(client, db),
@@ -81,6 +85,8 @@ beforeEach(async () => {
   transfers = new TransferService(deps);
   refunds = new RefundService(deps);
   reversals = new ReversalService(deps);
+  chargebacks = new ChargebackService(deps);
+  topUps = new TopUpService(transfers);
 });
 
 describe('refunds on MongoDB', () => {
@@ -201,5 +207,82 @@ describe('reversals on MongoDB', () => {
     const doc = await c.transfers.findOne({ _id: original });
     const refunded = doc?.refundedMinor ?? 0n;
     expect(doc?.status === 'reversed' && refunded > 0n).toBe(false);
+  });
+});
+
+describe('chargebacks on MongoDB', () => {
+  const chargeback = (
+    eventId: string,
+    cents: bigint,
+    paymentEventId = 'evt-1',
+  ): ReturnType<ChargebackService['execute']> =>
+    chargebacks.execute({ eventId, paymentEventId, amount: money(cents, 'EUR') });
+  const topUp = async (): Promise<void> => {
+    await topUps.credit({ id: 'evt-1', walletId: 'acc-carol', amount: money(500n, 'EUR') });
+  };
+
+  it('takes the money back, keeps the ledger balanced and marks how much was charged back', async () => {
+    await topUp();
+
+    const { transfer } = await chargeback('cb-1', 200n);
+
+    expect([await balanceDoc('acc-carol'), await balanceDoc('psp-EUR')]).toEqual([300n, -300n]);
+    expect(transfer.kind).toBe('chargeback');
+    const entries = await ledger();
+    expect(balanceOf('acc-carol', 'EUR', entries)).toBe(300n);
+    expect(balanceOf('psp-EUR', 'EUR', entries)).toBe(-300n);
+    const original = await c.transfers.findOne({ _id: transfer.relatedTransferId ?? '' });
+    expect(original).toMatchObject({ status: 'completed', refundedMinor: 200n });
+  });
+  it('lets the wallet go below zero, and then refuses its own payments', async () => {
+    await topUp();
+    await transfers.execute({
+      ownerId: 'carol',
+      idempotencyKey: nextKey(),
+      fromAccountId: 'acc-carol',
+      toAccountId: 'acc-bob',
+      amount: money(300n, 'EUR'),
+    });
+
+    await chargeback('cb-1', 500n);
+
+    expect(await balanceDoc('acc-carol')).toBe(-300n);
+    await expect(
+      transfers.execute({
+        ownerId: 'carol',
+        idempotencyKey: nextKey(),
+        fromAccountId: 'acc-carol',
+        toAccountId: 'acc-bob',
+        amount: money(1n, 'EUR'),
+      }),
+    ).rejects.toBeInstanceOf(InsufficientFundsError);
+    expect(await balanceDoc('acc-carol')).toBe(-300n);
+  });
+  it('replays a re-delivered chargeback without taking the money twice', async () => {
+    await topUp();
+    const first = await chargeback('cb-1', 200n);
+
+    const again = await chargeback('cb-1', 200n);
+
+    expect(again.replayed).toBe(true);
+    expect(again.transfer.id).toBe(first.transfer.id);
+    expect(await balanceDoc('acc-carol')).toBe(300n);
+    expect(await c.transfers.countDocuments({ kind: 'chargeback' })).toBe(1);
+  });
+  it('never charges back more than was paid, even when different events race', async () => {
+    await topUp();
+
+    const results = await Promise.allSettled([
+      chargeback('cb-1', 300n),
+      chargeback('cb-2', 300n),
+      chargeback('cb-3', 300n),
+    ]);
+
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    expect(results.filter((r) => r.status === 'rejected').map((r) => r.reason as unknown)).toEqual([
+      expect.any(RefundTooLargeError),
+      expect.any(RefundTooLargeError),
+    ]);
+    expect(await balanceDoc('acc-carol')).toBe(200n);
   });
 });

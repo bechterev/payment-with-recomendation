@@ -165,9 +165,10 @@ export class InMemoryStore {
     return {
       accounts: {
         get: (id) => Promise.resolve(toRecord(s.accounts.get(id))),
-        debit: (account, amount) => {
+        debit: (account, amount, options) => {
           const r = row(account.id);
-          if (account.kind === 'wallet' && r.balance < amount.amount) return Promise.resolve(false);
+          const covered = r.balance >= amount.amount || options?.allowOverdraft === true;
+          if (account.kind === 'wallet' && !covered) return Promise.resolve(false);
           r.balance -= amount.amount;
           return Promise.resolve(true);
         },

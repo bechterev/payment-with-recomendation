@@ -79,19 +79,49 @@ export const idempotencyKeySchema = z.string().regex(/^[A-Za-z0-9._:-]{1,128}$/)
 export const openWalletSchema = z.strictObject({ currency: z.enum(['EUR', 'USD']) });
 export const accountIdSchema = z.string().min(1).max(64);
 
-/** The only provider event we act on. Unknown fields or types are rejected, not silently ignored. */
+/**
+ * The provider events we act on: a successful payment (credit the wallet) and a chargeback (take it
+ * back). Unknown types and fields are rejected, not silently ignored.
+ */
+/**
+ * Chargebacks are stored under `chargeback:<event id>` next to payment events (same owner, same table):
+ * a payment event id with that prefix could be mistaken for a chargeback's key, so it is refused.
+ */
+const providerEventId = idempotencyKeySchema.refine((id) => !id.startsWith('chargeback:'), {
+  error: 'event id must not start with "chargeback:"',
+});
+
 export const pspEventSchema = z
-  .strictObject({
-    id: idempotencyKeySchema,
-    type: z.literal('payment.succeeded'),
-    walletId: accountIdSchema,
-    amount: amountSchema,
-  })
-  .transform((event) => ({
-    id: event.id,
-    walletId: event.walletId,
-    amount: money(BigInt(event.amount.value), event.amount.currency),
-  }));
+  .discriminatedUnion('type', [
+    z.strictObject({
+      id: providerEventId,
+      type: z.literal('payment.succeeded'),
+      walletId: accountIdSchema,
+      amount: amountSchema,
+    }),
+    z.strictObject({
+      id: providerEventId,
+      type: z.literal('payment.charged_back'),
+      /** The id of the `payment.succeeded` event that credited the wallet. */
+      paymentId: idempotencyKeySchema,
+      amount: amountSchema,
+    }),
+  ])
+  .transform((event) =>
+    event.type === 'payment.succeeded'
+      ? ({
+          kind: 'payment',
+          id: event.id,
+          walletId: event.walletId,
+          amount: money(BigInt(event.amount.value), event.amount.currency),
+        } as const)
+      : ({
+          kind: 'chargeback',
+          id: event.id,
+          paymentEventId: event.paymentId,
+          amount: money(BigInt(event.amount.value), event.amount.currency),
+        } as const),
+  );
 
 export const historyQuerySchema = z.strictObject({
   limit: z.coerce.number().int().min(1).max(100).default(20),

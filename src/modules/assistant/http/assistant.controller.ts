@@ -13,6 +13,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import type { Response } from 'express';
+import { RateLimit, RateLimitGuard } from '../../../shared/rate-limit/rate-limit.guard.js';
 import { AuthGuard, CurrentUserId } from '../../../shared/http/auth.guard.js';
 import { formatAccountNumber } from '../../transfers/index.js';
 import { Agent, type AgentResult } from '../agent.js';
@@ -51,8 +52,11 @@ const LIMIT_MESSAGES = {
 const isServiceFailure = (result: AgentResult): boolean =>
   result.reason === 'model_unavailable' || result.reason === 'model_invalid_response';
 
+/** Confirming a draft moves money, so it gets its own budget (the chat itself has the assistant's usage limiter). */
+const CONFIRM_RATE = { name: 'confirm', limit: 30, windowSeconds: 60 } as const;
+
 @Controller()
-@UseGuards(AuthGuard)
+@UseGuards(AuthGuard, RateLimitGuard)
 export class AssistantController {
   private readonly logger = new Logger('Assistant');
 
@@ -129,6 +133,7 @@ export class AssistantController {
 
   /** The only way money moves on behalf of the assistant: the user's own request, never a tool. */
   @Post('transfer-drafts/:id/confirm')
+  @RateLimit(CONFIRM_RATE)
   @HttpCode(200)
   async confirm(
     @CurrentUserId() userId: string,

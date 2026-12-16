@@ -119,6 +119,8 @@ export const buildTools = (deps: ToolDeps): Tool[] => {
               break;
             }
             scanned += 1;
+            // Refunds, reversals and chargebacks correct a payment; they are not spending or income.
+            if (item.kind !== 'payment') continue;
             if (item.direction === 'out') {
               totalOut += item.amount.amount;
               outCount += 1;

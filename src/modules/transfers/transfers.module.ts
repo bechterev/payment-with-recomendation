@@ -6,7 +6,7 @@ import { DomainExceptionFilter } from './http/domain-exception.filter.js';
 import { TransfersController } from './http/transfers.controller.js';
 import { ProfileController } from './http/profile.controller.js';
 import { OperatorController, RefundsController } from './http/refunds.controller.js';
-import { RefundService, ReversalService } from './adjustments.js';
+import { ChargebackService, RefundService, ReversalService } from './adjustments.js';
 import { HistoryController } from './http/history.controller.js';
 import { WebhooksController } from './http/webhooks.controller.js';
 import { AccountService } from './account-service.js';
@@ -41,6 +41,12 @@ import { TransferService } from './transfer-service.js';
       inject: [UNIT_OF_WORK],
       useFactory: (uow: UnitOfWork): RefundService =>
         new RefundService({ uow, clock: systemClock, newId: () => randomUUID() }),
+    },
+    {
+      provide: ChargebackService,
+      inject: [UNIT_OF_WORK],
+      useFactory: (uow: UnitOfWork): ChargebackService =>
+        new ChargebackService({ uow, clock: systemClock, newId: () => randomUUID() }),
     },
     {
       provide: ReversalService,

@@ -2,6 +2,11 @@ import { Inject, Module, type DynamicModule, type OnApplicationShutdown } from '
 import type { MongoClient } from 'mongodb';
 import { systemClock } from '../../../shared/clock.js';
 import { READINESS_CHECK } from '../../../shared/observability/tokens.js';
+import { RATE_LIMITER } from '../../../shared/rate-limit/tokens.js';
+import {
+  ensureRateLimitIndexes,
+  MongoRateLimiter,
+} from '../../../shared/rate-limit/mongo/rate-limiter.js';
 import { mongoReadiness } from './readiness.js';
 import {
   ACCOUNT_REPOSITORY,
@@ -40,6 +45,7 @@ export class MongoPersistenceModule implements OnApplicationShutdown {
             const client = createMongoClient(options.uri);
             await client.connect();
             await ensureIndexes(client.db(options.dbName));
+            await ensureRateLimitIndexes(client.db(options.dbName));
             await backfillAccountNumbers(client.db(options.dbName));
             await ensurePspAccounts(client.db(options.dbName));
             return client;
@@ -50,6 +56,12 @@ export class MongoPersistenceModule implements OnApplicationShutdown {
           inject: [MONGO_CLIENT],
           useFactory: (client: MongoClient): MongoAccountRepository =>
             new MongoAccountRepository(client.db(options.dbName)),
+        },
+        {
+          provide: RATE_LIMITER,
+          inject: [MONGO_CLIENT],
+          useFactory: (client: MongoClient): MongoRateLimiter =>
+            new MongoRateLimiter(client.db(options.dbName), systemClock),
         },
         {
           provide: READINESS_CHECK,
@@ -82,6 +94,7 @@ export class MongoPersistenceModule implements OnApplicationShutdown {
         TRANSFER_HISTORY,
         PROFILE_REPOSITORY,
         READINESS_CHECK,
+        RATE_LIMITER,
         MONGO_CLIENT,
       ],
     };

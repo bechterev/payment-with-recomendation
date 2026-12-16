@@ -187,3 +187,116 @@ describe('the PSP identity cannot be claimed by a caller', () => {
     expect(store.balance('w1')).toBe(0n);
   });
 });
+
+describe('POST /webhooks/psp: chargebacks', () => {
+  const chargeback = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
+    id: 'cb_1',
+    type: 'payment.charged_back',
+    paymentId: 'evt_1',
+    amount: { value: '500', currency: 'EUR' },
+    ...over,
+  });
+
+  it('takes the money back from the wallet for a correctly signed chargeback', async () => {
+    await deliver(event());
+
+    const res = await deliver(chargeback());
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ status: 'charged_back' });
+    expect([store.balance('w1'), store.balance(pspAccountId('EUR'))]).toEqual([0n, 0n]);
+  });
+  it('answers 200 duplicate for a re-delivered chargeback and takes the money only once', async () => {
+    await deliver(event());
+    await deliver(event({ id: 'evt_2' }));
+    await deliver(chargeback({ amount: { value: '100', currency: 'EUR' } }));
+
+    const res = await deliver(chargeback({ amount: { value: '100', currency: 'EUR' } }));
+
+    expect(res.body).toEqual({ status: 'duplicate' });
+    expect(store.balance('w1')).toBe(900n);
+  });
+  it('does not act on an unsigned or wrongly signed chargeback', async () => {
+    await deliver(event());
+
+    const unsigned = await deliver(chargeback(), { header: null });
+    const wrong = await deliver(chargeback(), { secret: 'another-secret-0123456789' });
+
+    expect([unsigned.status, wrong.status]).toEqual([401, 401]);
+    expect(store.balance('w1')).toBe(500n);
+  });
+  it('answers 404 for a payment it does not know yet, so the provider retries later', async () => {
+    const res = await deliver(chargeback());
+
+    expect(res.status).toBe(404);
+    expect(res.body).toMatchObject({ code: 'transfer_not_found' });
+  });
+  it('answers 422 for more than was paid, and moves nothing', async () => {
+    await deliver(event());
+
+    const res = await deliver(chargeback({ amount: { value: '501', currency: 'EUR' } }));
+
+    expect(res.status).toBe(422);
+    expect(res.body).toMatchObject({ code: 'refund_too_large' });
+    expect(store.balance('w1')).toBe(500n);
+  });
+  it('rejects a chargeback with a missing payment id or an extra field', async () => {
+    await deliver(event());
+
+    const missing = await deliver({ ...chargeback(), paymentId: undefined });
+    const extra = await deliver(chargeback({ walletId: 'w1' }));
+
+    expect([missing.status, extra.status]).toEqual([400, 400]);
+    expect(store.balance('w1')).toBe(500n);
+  });
+  it('refuses event ids that could collide with the chargeback key space', async () => {
+    const payment = await deliver(event({ id: 'chargeback:cb_1' }));
+    const dispute = await deliver(chargeback({ id: 'chargeback:cb_1' }));
+
+    expect([payment.status, dispute.status]).toEqual([400, 400]);
+    expect(store.balance('w1')).toBe(0n);
+  });
+  it('acknowledges a chargeback for a top-up an operator already reversed, without moving money', async () => {
+    await deliver(event());
+    const history = await http().get('/accounts/w1/history').set('x-user-id', 'alice');
+    const transferId = (history.body as { items: { transferId: string }[] }).items[0]?.transferId;
+    const reversed = await http()
+      .post(`/operator/transfers/${String(transferId)}/reverse`)
+      .set('x-user-id', 'ops')
+      .set('x-roles', 'operator')
+      .set('idempotency-key', 'rev-1')
+      .send({ reason: 'disputed by the cardholder' });
+    expect(reversed.status).toBe(201);
+
+    const res = await deliver(chargeback());
+
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ status: 'already_reversed' });
+    expect(store.balance('w1')).toBe(0n);
+  });
+  it('leaves a wallet that had spent the money negative, unable to pay until topped up', async () => {
+    await deliver(event());
+    store.seed(
+      { id: 'wb', ownerId: 'bob', kind: 'wallet', currency: 'EUR', number: '999999999951' },
+      0n,
+    );
+    const pay = (key: string, cents: string): request.Test =>
+      http()
+        .post('/transfers')
+        .set('x-user-id', 'alice')
+        .set('idempotency-key', key)
+        .send({
+          fromAccountId: 'w1',
+          toAccountNumber: '999999999951',
+          amount: { value: cents, currency: 'EUR' },
+        });
+    expect((await pay('spend', '300')).status).toBe(201);
+
+    await deliver(chargeback());
+
+    expect(store.balance('w1')).toBe(-300n);
+    const blocked = await pay('again', '1');
+    expect(blocked.status).toBe(422);
+    expect(blocked.body).toMatchObject({ code: 'insufficient_funds' });
+  });
+});

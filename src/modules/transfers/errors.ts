@@ -14,6 +14,12 @@ export class NotRefundableError extends Error {
     super('this transfer cannot be refunded');
   }
 }
+/** A chargeback for a top-up that an operator already reversed by hand: nothing is left to take back. */
+export class AlreadyReversedError extends Error {
+  constructor() {
+    super('this transfer was already reversed');
+  }
+}
 export class RefundTooLargeError extends Error {
   constructor() {
     super('the refund is larger than what is left of the payment');

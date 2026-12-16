@@ -19,12 +19,12 @@ const txFor = (c: Collections, session: ClientSession): Tx => ({
       const d = await c.accounts.findOne({ _id: id }, { session });
       return d ? { id: d._id, ownerId: d.ownerId, kind: d.kind, currency: d.currency } : undefined;
     },
-    debit: async (account, amount) => {
+    debit: async (account, amount, options) => {
       // A wallet is debited only if the balance covers the amount: check and write are one atomic
       // operation, so two concurrent debits cannot both pass (no write skew). The external
       // account is allowed to go negative.
       const filter =
-        account.kind === 'external'
+        account.kind === 'external' || options?.allowOverdraft === true
           ? { _id: account.id }
           : { _id: account.id, balance: { $gte: amount.amount } };
       const result = await c.accounts.updateOne(

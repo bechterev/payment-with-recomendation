@@ -234,6 +234,15 @@ describe('spending_summary (computed by the server, not by the model)', () => {
       truncated: false,
     });
   });
+  it('counts payments only: refunds, reversals and chargebacks are corrections, not spending', async () => {
+    store.seedTransfer({ ...transfer('cb', 'wa', 'psp-EUR', 1 * DAY, 777n), kind: 'chargeback' });
+    store.seedTransfer({ ...transfer('rf', 'wa', 'wb', 1 * DAY, 333n), kind: 'refund' });
+    store.seedTransfer({ ...transfer('rv', 'wb', 'wa', 1 * DAY, 222n), kind: 'reversal' });
+
+    const out = await ok('spending_summary', { accountId: 'wa', days: 7 });
+
+    expect(out).toMatchObject({ totalOut: '351', outCount: 3, totalIn: '40', inCount: 1 });
+  });
   it('uses a longer window when asked', async () => {
     const out = await ok('spending_summary', { accountId: 'wa', days: 30 });
 

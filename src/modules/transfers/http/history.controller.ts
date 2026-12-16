@@ -11,7 +11,7 @@ export interface HistoryItemResponse {
   /** The other side's public number, grouped; absent for provider accounts. */
   readonly counterpartyNumber?: string;
   readonly counterpartyKind: 'wallet' | 'external';
-  readonly kind: 'payment' | 'refund' | 'reversal';
+  readonly kind: 'payment' | 'refund' | 'reversal' | 'chargeback';
   readonly amount: { readonly value: string; readonly currency: string };
   readonly status: string;
   readonly createdAt: string;

@@ -17,6 +17,9 @@ import { type AssistantOptions, DEFAULT_ASSISTANT_OPTIONS } from '../options.js'
 import { InMemoryCounterStore } from '../testing/in-memory-counters.js';
 import { InMemoryDraftStore } from '../testing/in-memory-drafts.js';
 import { call, callTools, say, ScriptedModel, type Step } from '../testing/scripted-model.js';
+import { InMemoryRateLimiter } from '../../../shared/rate-limit/limiter.js';
+import { RATE_LIMITER } from '../../../shared/rate-limit/tokens.js';
+import { systemClock } from '../../../shared/clock.js';
 import { AUTHENTICATOR } from '../../../shared/http/auth.guard.js';
 import { headerAuthenticator } from '../../../shared/http/testing/header-authenticator.js';
 import { N } from '../testing/numbers.js';
@@ -65,6 +68,7 @@ const start = async (
       { provide: COUNTER_STORE, useValue: new InMemoryCounterStore() },
       { provide: LANGUAGE_MODEL, useValue: model },
       { provide: AUTHENTICATOR, useValue: headerAuthenticator },
+      { provide: RATE_LIMITER, useValue: new InMemoryRateLimiter(systemClock) },
     ],
     exports: [
       UNIT_OF_WORK,
@@ -75,6 +79,7 @@ const start = async (
       COUNTER_STORE,
       LANGUAGE_MODEL,
       AUTHENTICATOR,
+      RATE_LIMITER,
     ],
   };
   const imports = withTransfers
@@ -452,6 +457,21 @@ describe('POST /assistant/messages', () => {
       expect(res.status).toBe(200);
       expect(res.body).toMatchObject({ status: 'stopped', reason: 'tool_limit' });
     });
+  });
+
+  it('limits how often drafts can be confirmed, whatever the answers are', async () => {
+    const r = await start([], {});
+    const confirm = (): request.Test =>
+      http(r)
+        .post('/transfer-drafts/nope/confirm')
+        .set('x-user-id', 'alice')
+        .set('idempotency-key', 'k');
+
+    const statuses = [];
+    for (let i = 0; i < 31; i += 1) statuses.push((await confirm()).status);
+
+    expect(statuses.slice(0, 30)).not.toContain(429);
+    expect(statuses[30]).toBe(429);
   });
 
   it('coexists with the transfers module: both APIs keep working in one app', async () => {

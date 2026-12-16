@@ -1,6 +1,9 @@
 import { Module, type DynamicModule } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { describe, expect, it } from 'vitest';
+import { InMemoryRateLimiter } from '../../shared/rate-limit/limiter.js';
+import { RATE_LIMITER } from '../../shared/rate-limit/tokens.js';
+import { systemClock } from '../../shared/clock.js';
 import { AUTHENTICATOR } from '../../shared/http/auth.guard.js';
 import { headerAuthenticator } from '../../shared/http/testing/header-authenticator.js';
 import {
@@ -36,6 +39,7 @@ const optionsOf = async (
       { provide: COUNTER_STORE, useValue: new InMemoryCounterStore() },
       { provide: LANGUAGE_MODEL, useValue: new ScriptedModel([]) },
       { provide: AUTHENTICATOR, useValue: headerAuthenticator },
+      { provide: RATE_LIMITER, useValue: new InMemoryRateLimiter(systemClock) },
     ],
     exports: [
       UNIT_OF_WORK,
@@ -46,6 +50,7 @@ const optionsOf = async (
       COUNTER_STORE,
       LANGUAGE_MODEL,
       AUTHENTICATOR,
+      RATE_LIMITER,
     ],
   };
   const ref = await Test.createTestingModule({ imports: [stores, module] }).compile();

@@ -5,10 +5,12 @@ import { formatAccountNumber } from '../account-number.js';
 import { maskName } from '../profile.js';
 import type { AccountRepository, ProfileRepository } from '../ports.js';
 import { ACCOUNT_REPOSITORY, PROFILE_REPOSITORY } from '../tokens.js';
+import { RateLimit, RateLimitGuard } from '../../../shared/rate-limit/rate-limit.guard.js';
+import { RATE_RULES } from './rate-rules.js';
 import { lookupQuerySchema, profileSchema, type LookupQuery, type ProfileBody } from './schemas.js';
 
 @Controller()
-@UseGuards(AuthGuard)
+@UseGuards(AuthGuard, RateLimitGuard)
 export class ProfileController {
   constructor(
     @Inject(PROFILE_REPOSITORY) private readonly profiles: ProfileRepository,
@@ -21,6 +23,7 @@ export class ProfileController {
   }
 
   @Put('profile')
+  @RateLimit(RATE_RULES.profile)
   async set(
     @CurrentUserId() userId: string,
     @Body({ schema: profileSchema }) body: ProfileBody,
@@ -34,6 +37,7 @@ export class ProfileController {
    * number itself are returned; never an internal id, an owner id or a balance.
    */
   @Get('accounts/lookup')
+  @RateLimit(RATE_RULES.lookup)
   async lookup(
     @Query({ schema: lookupQuerySchema }) query: LookupQuery,
   ): Promise<{ number: string; currency: string; holder?: string }> {

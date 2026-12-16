@@ -3,6 +3,7 @@ import type { Clock } from '../../shared/clock.js';
 import type { Money } from '../../shared/money.js';
 import { buildTransferEntries, InsufficientFundsError, transition } from '../ledger/index.js';
 import {
+  AlreadyReversedError,
   CurrencyMismatchError,
   DuplicateIdempotencyKeyError,
   IdempotencyConflictError,
@@ -12,6 +13,7 @@ import {
   TransferNotFoundError,
 } from './errors.js';
 import type { AccountRecord, TransferRecord, Tx, UnitOfWork } from './ports.js';
+import { PSP_OWNER } from './topup-service.js';
 import type { TransferResult } from './transfer-service.js';
 
 export interface AdjustmentDeps {
@@ -91,9 +93,10 @@ abstract class Adjustment {
     from: AccountRecord,
     to: AccountRecord,
     amount: Money,
+    options: { readonly allowOverdraft?: boolean } = {},
   ): Promise<TransferRecord> {
     const entries = buildTransferEntries(record.id, from.id, to.id, amount);
-    if (!(await tx.accounts.debit(from, amount))) {
+    if (!(await tx.accounts.debit(from, amount, options))) {
       throw new InsufficientFundsError('insufficient funds');
     }
     await tx.accounts.credit(to, amount);
@@ -183,6 +186,70 @@ export class ReversalService extends Adjustment {
         recipient,
         payer,
         original.amount,
+      );
+    });
+  }
+}
+
+export interface ChargebackCommand {
+  /** The provider's id of the chargeback event: the deduplication key. */
+  readonly eventId: string;
+  /** The provider's id of the payment event that credited the wallet (the top-up's idempotency key). */
+  readonly paymentEventId: string;
+  readonly amount: Money;
+}
+
+/**
+ * The provider took a card payment back from us (a dispute the cardholder won): the money credited
+ * to a wallet by a top-up is withdrawn again. It is a new transfer wallet -> provider account; the
+ * top-up keeps its entries and only counts how much was charged back (the same atomic cap as refunds).
+ *
+ * Unlike every other debit the wallet may go below zero: the provider takes the money whether or not
+ * the user still has it, and the ledger has to show that. A negative wallet cannot pay (its
+ * conditional debits fail) until it is topped up again.
+ */
+export class ChargebackService extends Adjustment {
+  async execute(command: ChargebackCommand): Promise<TransferResult> {
+    const requestHash = hash([
+      'chargeback',
+      command.paymentEventId,
+      command.amount.amount,
+      command.amount.currency,
+    ]);
+    // A different key space from payment events, so a chargeback id can never collide with a top-up id.
+    return this.run(PSP_OWNER, `chargeback:${command.eventId}`, requestHash, async (tx, id) => {
+      const topUpRecord = await tx.idempotency.find(PSP_OWNER, command.paymentEventId);
+      const original = topUpRecord && (await tx.transfers.get(topUpRecord.transferId));
+      // Events can arrive out of order: the provider retries until the payment is known here.
+      if (!original) throw new TransferNotFoundError();
+      // An operator may have undone the top-up by hand already: the provider's event is then no news.
+      if (original.status === 'reversed') throw new AlreadyReversedError();
+      const source = await tx.accounts.get(original.fromAccountId);
+      const wallet = await tx.accounts.get(original.toAccountId);
+      if (
+        !isPayment(original) ||
+        original.status !== 'completed' ||
+        source?.ownerId !== PSP_OWNER
+      ) {
+        throw new NotRefundableError();
+      }
+      // Only money that reached a user's wallet can be taken back from it.
+      if (wallet?.kind !== 'wallet') throw new NotRefundableError();
+      if (command.amount.currency !== original.amount.currency) {
+        throw new CurrencyMismatchError(`chargeback must be in ${original.amount.currency}`);
+      }
+      const left = original.amount.amount - (original.refundedMinor ?? 0n);
+      if (command.amount.amount > left) throw new RefundTooLargeError();
+      if (!(await tx.transfers.addRefunded(original.id, command.amount.amount))) {
+        throw new RefundTooLargeError();
+      }
+      return this.settle(
+        tx,
+        { id, ownerId: PSP_OWNER, kind: 'chargeback', relatedTransferId: original.id },
+        wallet,
+        source,
+        command.amount,
+        { allowOverdraft: true },
       );
     });
   }

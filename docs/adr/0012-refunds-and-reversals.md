@@ -31,7 +31,7 @@ Tokens may carry `roles: ["operator"]`; any other role makes the token invalid (
 
 ## Not done
 
-- No automatic reversal on a provider chargeback event (the webhook handles only `payment.succeeded`).
+- A provider chargeback is handled by the webhook itself, not by a reversal: see ADR 0016.
 - No audit trail beyond the reversal record (operator id, reason, time); no approval by a second person.
 - Fees are not modelled, so nothing is kept back on a refund.
 - The assistant has no refund or reversal tool, by design: it never moves money.

@@ -51,6 +51,10 @@ Every wallet has a public **account number** (12 digits with check digits, shown
 
 Names and checks (ADR 0014): `PUT /profile {"displayName":"Bob Keller"}` sets your name; others see only `Bob K.`. Before paying, `GET /accounts/lookup?number=<number>` shows the currency and the masked holder, and assistant drafts show the holder next to the number.
 
+Limits (ADR 0015): lookups, transfers, refunds, reversals, draft confirmations and profile changes are limited per user per minute; over the limit you get `429` with `Retry-After`.
+
+Chargebacks (ADR 0016): the PSP webhook also accepts `payment.charged_back` (`{ id, type, paymentId, amount }`, `paymentId` = the id of the `payment.succeeded` event). The money is taken back from the wallet even if it was spent, so the balance can go negative; a negative wallet cannot pay until topped up.
+
 Operations (ADR 0013): every response has `x-request-id`; one JSON log line per request on stdout; `GET /health` and `GET /health/ready` for probes; `GET /metrics` (Prometheus format, operator token) for request counts, durations and domain error codes.
 
 Corrections (ADR 0012). A refund and a reversal are new transfers in the opposite direction; nothing already written is changed:

@@ -16,7 +16,7 @@ export interface HistoryItem {
   readonly counterpartyNumber?: string;
   readonly counterpartyKind: 'wallet' | 'external';
   /** What the transfer is: an ordinary payment, a refund, or a reversal. */
-  readonly kind: 'payment' | 'refund' | 'reversal';
+  readonly kind: 'payment' | 'refund' | 'reversal' | 'chargeback';
   readonly amount: Money;
   readonly status: TransferStatus;
   readonly createdAt: Date;

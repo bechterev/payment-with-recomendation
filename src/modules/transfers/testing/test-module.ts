@@ -8,6 +8,9 @@ import {
 } from '../tokens.js';
 import { AUTHENTICATOR } from '../../../shared/http/auth.guard.js';
 import { headerAuthenticator } from '../../../shared/http/testing/header-authenticator.js';
+import { systemClock } from '../../../shared/clock.js';
+import { InMemoryRateLimiter } from '../../../shared/rate-limit/limiter.js';
+import { RATE_LIMITER } from '../../../shared/rate-limit/tokens.js';
 import type { InMemoryStore } from './in-memory.js';
 
 export const TEST_PSP_SECRET = 'test-secret-0123456789';
@@ -26,6 +29,7 @@ export const persistence = (store: InMemoryStore): DynamicModule => ({
     { provide: PROFILE_REPOSITORY, useValue: store.profiles },
     { provide: PSP_WEBHOOK_SECRET, useValue: TEST_PSP_SECRET },
     { provide: AUTHENTICATOR, useValue: headerAuthenticator },
+    { provide: RATE_LIMITER, useValue: new InMemoryRateLimiter(systemClock) },
   ],
   exports: [
     UNIT_OF_WORK,
@@ -34,5 +38,6 @@ export const persistence = (store: InMemoryStore): DynamicModule => ({
     PROFILE_REPOSITORY,
     PSP_WEBHOOK_SECRET,
     AUTHENTICATOR,
+    RATE_LIMITER,
   ],
 });

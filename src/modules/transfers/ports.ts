@@ -12,14 +12,14 @@ export interface AccountRecord {
 }
 
 /** What a transfer is. Missing means an ordinary payment (records written before refunds existed). */
-export type TransferKind = 'payment' | 'refund' | 'reversal';
+export type TransferKind = 'payment' | 'refund' | 'reversal' | 'chargeback';
 
 export interface TransferRecord {
   readonly id: string;
-  /** Who started it: the payer, the refunding recipient, or the operator who reversed it. */
+  /** Who started it: the payer, the refunding recipient, the operator who reversed it, or the provider (chargeback). */
   readonly ownerId: string;
   readonly kind?: TransferKind;
-  /** For a refund or a reversal: the payment it corrects. */
+  /** For a refund, a reversal or a chargeback: the payment it corrects. */
   readonly relatedTransferId?: string;
   /** For a payment: how much has been refunded so far (minor units; missing means none). */
   readonly refundedMinor?: bigint;
@@ -43,8 +43,16 @@ export interface IdempotencyRecord {
 export interface Tx {
   readonly accounts: {
     get(id: string): Promise<AccountRecord | undefined>;
-    /** Atomic conditional debit: a wallet is debited only if its balance covers the amount. */
-    debit(account: AccountRecord, amount: Money): Promise<boolean>;
+    /**
+     * Atomic conditional debit: a wallet is debited only if its balance covers the amount.
+     * `allowOverdraft` lifts that condition (a chargeback takes the money whether or not it is still
+     * there); it is for the provider taking money back, never for a user's own payment.
+     */
+    debit(
+      account: AccountRecord,
+      amount: Money,
+      options?: { readonly allowOverdraft?: boolean },
+    ): Promise<boolean>;
     credit(account: AccountRecord, amount: Money): Promise<void>;
   };
   readonly ledger: { append(entries: readonly LedgerEntry[]): Promise<void> };
@@ -78,7 +86,7 @@ export interface NewAccount extends AccountRecord {
   readonly createdAt: Date;
 }
 
-/** Read model of an account, including its cached balance (minor units; external accounts may be negative). */
+/** Read model of an account, including its cached balance (minor units; external accounts may be negative, and so may a wallet after a chargeback). */
 export interface AccountView extends AccountRecord {
   readonly balance: bigint;
   readonly createdAt: Date;
