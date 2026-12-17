@@ -11,7 +11,7 @@ Status: accepted.
   - `http_request_duration_seconds{method,route}` (histogram)
   - `domain_errors_total{code}` (`insufficient_funds`, `refund_too_large`, `idempotency_conflict`, ...)
 - **Health.** `GET /health` (liveness, no login) and `GET /health/ready` (the database answers a ping within 2 seconds; 503 without any detail otherwise). Probes are counted but not logged.
-- The assistant keeps its own per-run line (ADR 0007), now next to these.
+- The assistant keeps its own per-run line (ADR 0007), now next to these. Since ADR 0021 it and every other log message are JSON lines that carry the `requestId`.
 
 ## What is deliberately not recorded
 
@@ -30,5 +30,5 @@ Query strings, headers (so no tokens or cookies), request and response bodies, e
 ## Limits
 
 - Metrics live in the process memory and restart from zero; with several instances each is scraped separately and summed by Prometheus.
-- No distributed tracing, no log shipping, no business metrics such as "money moved per hour" (they can be derived from the ledger).
+- No distributed tracing (the id is not forwarded to other services, ADR 0021), no log shipping, no business metrics such as "money moved per hour" (they can be derived from the ledger).
 - No rate limiting of failed logins and no audit log of operator actions beyond the reversal requests (ADR 0018).

@@ -2,6 +2,7 @@ import type { Server } from 'node:http';
 import {
   Controller,
   Get,
+  Logger,
   Global,
   Module,
   Post,
@@ -13,12 +14,19 @@ import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { AUTHENTICATOR, AuthGuard } from '../http/auth.guard.js';
 import { headerAuthenticator } from '../http/testing/header-authenticator.js';
+import { AppLogger } from './app-logger.js';
 import { ObservabilityModule } from './observability.module.js';
 import { READINESS_CHECK } from './tokens.js';
 
 @Controller('things')
 @UseGuards(AuthGuard)
 class ThingsController {
+  @Get('trace/log')
+  async trace(): Promise<{ ok: true }> {
+    await new Promise((resolve) => setTimeout(resolve, 1));
+    new Logger('Probe').log('inside the handler');
+    return { ok: true };
+  }
   @Get(':id')
   one(): { ok: true } {
     return { ok: true };
@@ -80,6 +88,19 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   await app.close();
+});
+
+describe('request id in other log lines', () => {
+  it('puts the id of the request on lines written while it is handled', async () => {
+    Logger.overrideLogger(new AppLogger((line) => lines.push(line), { now: () => new Date(0) }));
+
+    const res = await http().get('/things/trace/log').set('x-user-id', 'alice');
+    await settle(2);
+    Logger.overrideLogger(false);
+
+    const inside = logged().find((l) => l['msg'] === 'inside the handler');
+    expect(inside).toMatchObject({ context: 'Probe', requestId: res.headers['x-request-id'] });
+  });
 });
 
 describe('request id', () => {

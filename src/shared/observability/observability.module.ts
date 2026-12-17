@@ -10,7 +10,7 @@ import type { RequestHandler } from 'express';
 import { systemClock } from '../clock.js';
 import { HealthController, MetricsController } from './observability.controllers.js';
 import { MetricsRegistry } from './registry.js';
-import { requestObserver, type LogSink } from './request-observer.js';
+import { requestObserver, stdoutSink, type LogSink } from './request-observer.js';
 
 const OBSERVER = Symbol('REQUEST_OBSERVER');
 
@@ -19,10 +19,6 @@ export interface ObservabilityOptions {
   readonly sink?: LogSink;
   readonly newId?: () => string;
 }
-
-const stdout: LogSink = (line) => {
-  process.stdout.write(`${line}\n`);
-};
 
 @Global()
 @Module({})
@@ -41,7 +37,7 @@ export class ObservabilityModule implements NestModule {
           useFactory: (registry: MetricsRegistry): RequestHandler =>
             requestObserver({
               clock: systemClock,
-              sink: options.sink ?? stdout,
+              sink: options.sink ?? stdoutSink,
               ...(options.newId === undefined ? {} : { newId: options.newId }),
               requests: registry.counter(
                 'http_requests_total',

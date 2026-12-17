@@ -3,8 +3,14 @@ import type { NextFunction, Request, Response } from 'express';
 import type { Clock } from '../clock.js';
 import { authenticatedUserId } from '../http/auth.guard.js';
 import type { Counter, Histogram } from './registry.js';
+import { withRequestId } from './request-context.js';
 
 export type LogSink = (line: string) => void;
+
+/** Standard output, one JSON object per line. */
+export const stdoutSink: LogSink = (line) => {
+  process.stdout.write(`${line}\n`);
+};
 
 export interface ObserverDeps {
   readonly clock: Clock;
@@ -71,7 +77,8 @@ export const requestObserver = (deps: ObserverDeps) => {
         }),
       );
     });
-    next();
+    // Everything the request does from here on can read its id (see request-context.ts).
+    withRequestId(requestId, next);
   };
 };
 
