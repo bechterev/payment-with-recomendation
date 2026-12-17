@@ -11,6 +11,7 @@ import type {
   AccountView,
   IdempotencyRecord,
   ProfileRepository,
+  ReversalRequest,
   TransferHistoryRepository,
   TransferRecord,
   Tx,
@@ -26,6 +27,7 @@ interface State {
   ledger: LedgerEntry[];
   transfers: Map<string, TransferRecord>;
   idempotency: Map<string, IdempotencyRecord>;
+  reversalRequests: Map<string, ReversalRequest>;
 }
 
 const emptyState = (): State => ({
@@ -33,6 +35,7 @@ const emptyState = (): State => ({
   ledger: [],
   transfers: new Map(),
   idempotency: new Map(),
+  reversalRequests: new Map(),
 });
 const idemId = (ownerId: string, key: string): string => `${ownerId}\u0000${key}`;
 const toView = (row: AccountRow): AccountView => ({
@@ -216,6 +219,32 @@ export class InMemoryStore {
           if (t?.status !== 'completed' || (t.refundedMinor ?? 0n) > 0n)
             return Promise.resolve(false);
           s.transfers.set(id, { ...t, status: transition(t.status, 'reverse') });
+          return Promise.resolve(true);
+        },
+      },
+      reversalRequests: {
+        insert: (request) => {
+          s.reversalRequests.set(request.id, request);
+          return Promise.resolve();
+        },
+        get: (id) => Promise.resolve(s.reversalRequests.get(id)),
+        findPendingForTransfer: (transferId) =>
+          Promise.resolve(
+            [...s.reversalRequests.values()].find(
+              (r) => r.transferId === transferId && r.status === 'pending',
+            ),
+          ),
+        list: (status, limit) =>
+          Promise.resolve(
+            [...s.reversalRequests.values()]
+              .filter((r) => status === undefined || r.status === status)
+              .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+              .slice(0, limit),
+          ),
+        decide: (id, decision) => {
+          const r = s.reversalRequests.get(id);
+          if (r?.status !== 'pending') return Promise.resolve(false);
+          s.reversalRequests.set(id, { ...r, ...decision });
           return Promise.resolve(true);
         },
       },

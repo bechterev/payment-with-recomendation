@@ -8,7 +8,8 @@ export { formatAccountNumber, parseAccountNumber } from './account-number.js';
 export type { AccountRecord, IdempotencyRecord, TransferRecord, Tx, UnitOfWork } from './ports.js';
 export { TransferService } from './transfer-service.js';
 export { TransferApi } from './transfer-api.js';
-export { RefundService, ReversalService } from './adjustments.js';
+export { RefundService } from './adjustments.js';
+export { ReversalRequestService } from './reversal-requests.js';
 export type { TransferCommand, TransferDeps, TransferResult } from './transfer-service.js';
 export {
   ACCOUNT_REPOSITORY,

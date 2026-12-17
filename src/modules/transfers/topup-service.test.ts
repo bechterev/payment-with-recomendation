@@ -34,6 +34,20 @@ const event = (
 });
 
 describe('TopUpService', () => {
+  it('credits only wallets: another external account is refused and nothing moves', async () => {
+    store.seed({ id: 'ext-other', ownerId: 'system:other', kind: 'external', currency: 'EUR' }, 0n);
+
+    await expect(service.credit(event({ walletId: 'ext-other' }))).rejects.toBeInstanceOf(
+      AccountNotFoundError,
+    );
+    expect(store.balance('ext-other')).toBe(0n);
+    expect(store.balance(pspAccountId('EUR'))).toBe(0n);
+    expect(store.transferCount()).toBe(0);
+  });
+  it('refuses the provider account itself as the target', async () => {
+    await expect(service.credit(event({ walletId: pspAccountId('EUR') }))).rejects.toThrow();
+    expect(store.balance(pspAccountId('EUR'))).toBe(0n);
+  });
   it('moves money from the PSP account into the wallet through the ledger', async () => {
     const result = await service.credit(event());
 

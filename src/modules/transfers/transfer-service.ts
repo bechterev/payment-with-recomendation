@@ -17,6 +17,8 @@ export interface TransferCommand {
   readonly fromAccountId: string;
   readonly toAccountId: string;
   readonly amount: Money;
+  /** The destination must be a user wallet (set for provider top-ups); otherwise the transfer is refused. */
+  readonly toMustBeWallet?: boolean;
 }
 
 export interface TransferResult {
@@ -85,7 +87,9 @@ export class TransferService {
     if (!from || from.ownerId !== command.ownerId)
       throw new AccountNotFoundError(command.fromAccountId);
     const to = await tx.accounts.get(command.toAccountId);
-    if (!to) throw new AccountNotFoundError(command.toAccountId);
+    if (!to || (command.toMustBeWallet === true && to.kind !== 'wallet')) {
+      throw new AccountNotFoundError(command.toAccountId);
+    }
     const currency = command.amount.currency;
     if (from.currency !== currency || to.currency !== currency) {
       throw new CurrencyMismatchError(`accounts and amount must all use ${currency}`);

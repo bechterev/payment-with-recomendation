@@ -10,12 +10,23 @@ import {
   NotRefundableError,
   NotReversibleError,
   RefundTooLargeError,
+  ReversalAlreadyRequestedError,
+  ReversalRequestDecidedError,
+  ReversalRequestNotFoundError,
+  SameOperatorError,
   TransferNotFoundError,
 } from '../errors.js';
 
 const classify = (error: Error): { status: number; code: string } => {
   if (error instanceof AccountNotFoundError) return { status: 404, code: 'account_not_found' };
   if (error instanceof TransferNotFoundError) return { status: 404, code: 'transfer_not_found' };
+  if (error instanceof ReversalRequestNotFoundError)
+    return { status: 404, code: 'reversal_request_not_found' };
+  if (error instanceof SameOperatorError) return { status: 403, code: 'same_operator' };
+  if (error instanceof ReversalRequestDecidedError)
+    return { status: 409, code: 'reversal_request_decided' };
+  if (error instanceof ReversalAlreadyRequestedError)
+    return { status: 409, code: 'reversal_already_requested' };
   if (error instanceof NotRefundableError) return { status: 422, code: 'not_refundable' };
   if (error instanceof RefundTooLargeError) return { status: 422, code: 'refund_too_large' };
   if (error instanceof NotReversibleError) return { status: 422, code: 'not_reversible' };
@@ -35,6 +46,10 @@ const classify = (error: Error): { status: number; code: string } => {
   NotRefundableError,
   NotReversibleError,
   RefundTooLargeError,
+  ReversalAlreadyRequestedError,
+  ReversalRequestDecidedError,
+  ReversalRequestNotFoundError,
+  SameOperatorError,
   TransferNotFoundError,
   LedgerError,
   MoneyError,

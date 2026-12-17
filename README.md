@@ -66,9 +66,16 @@ Corrections (ADR 0012). A refund and a reversal are new transfers in the opposit
 curl -X POST localhost:3000/transfers/<payment-id>/refund -H "$BOB" -H 'idempotency-key: refund-1' \
   -H 'content-type: application/json' -d '{"amount":{"value":"150","currency":"EUR"}}'
 
-# an operator (token with "roles":["operator"]) undoes a whole payment; needs a reason
-curl -X POST localhost:3000/operator/transfers/<payment-id>/reverse -H "$OPERATOR" -H 'idempotency-key: rev-1' \
-  -H 'content-type: application/json' -d '{"reason":"sent to the wrong person"}'
+# an operator (token with "roles":["operator"]) asks to undo a whole payment (ADR 0018); nothing moves yet
+curl -X POST localhost:3000/operator/reversal-requests -H "$OPERATOR1" -H 'idempotency-key: rev-1' \
+  -H 'content-type: application/json' -d '{"transferId":"<payment-id>","reason":"sent to the wrong person"}'
+
+# a DIFFERENT operator approves it (the same one gets 403 same_operator); the money goes back
+curl -X POST localhost:3000/operator/reversal-requests/<request-id>/approve -H "$OPERATOR2"
+
+# or rejects it; list with GET /operator/reversal-requests?status=pending
+curl -X POST localhost:3000/operator/reversal-requests/<request-id>/reject -H "$OPERATOR2" \
+  -H 'content-type: application/json' -d '{"note":"not a mistake"}'
 ```
 
 Authentication: every route except the PSP webhook needs `Authorization: Bearer <token>`, an HS256 token with `sub` (the user id), `iss`, `aud` and `exp`, checked against `AUTH_JWT_SECRET` (see ADR 0011). `npm run token -- alice [seconds] [operator]` prints one for development; the last argument adds the `operator` role. The old `x-user-id` header is gone.

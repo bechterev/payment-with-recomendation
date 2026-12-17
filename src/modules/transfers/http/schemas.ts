@@ -45,11 +45,6 @@ export const refundSchema = z
   }));
 export type RefundBody = z.output<typeof refundSchema>;
 
-export const reversalSchema = z.strictObject({
-  reason: z.string().trim().min(1).max(200),
-});
-export type ReversalBody = z.output<typeof reversalSchema>;
-
 export const profileSchema = z
   .strictObject({ displayName: z.string().max(200) })
   .transform((body, ctx) => {
@@ -78,6 +73,23 @@ export const idempotencyKeySchema = z.string().regex(/^[A-Za-z0-9._:-]{1,128}$/)
 
 export const openWalletSchema = z.strictObject({ currency: z.enum(['EUR', 'USD']) });
 export const accountIdSchema = z.string().min(1).max(64);
+
+/** An operator asks for a payment to be undone; a different operator decides (ADR 0018). */
+export const reversalRequestSchema = z.strictObject({
+  transferId: accountIdSchema,
+  reason: z.string().trim().min(1).max(200),
+});
+export type ReversalRequestBody = z.output<typeof reversalRequestSchema>;
+
+export const rejectionSchema = z.strictObject({
+  note: z.string().trim().min(1).max(200).optional(),
+});
+export type RejectionBody = z.output<typeof rejectionSchema>;
+
+export const reversalListQuerySchema = z.strictObject({
+  status: z.enum(['pending', 'approved', 'rejected']).optional(),
+});
+export type ReversalListQuery = z.output<typeof reversalListQuerySchema>;
 
 /**
  * The provider events we act on: a successful payment (credit the wallet) and a chargeback (take it

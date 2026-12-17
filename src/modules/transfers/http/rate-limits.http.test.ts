@@ -61,9 +61,9 @@ describe('rate limits on money and enumeration routes', () => {
       (u) => signed(u, http().post('/transfers/t1/refund')).send({}),
     ],
     [
-      'POST /operator/transfers/:id/reverse',
+      'POST /operator/reversal-requests',
       RATE_RULES.reversal.limit,
-      (u) => signed(u, http().post('/operator/transfers/t1/reverse')).send({}),
+      (u) => signed(u, http().post('/operator/reversal-requests')).send({}),
     ],
   ];
 

@@ -10,7 +10,7 @@ import { DuplicateIdempotencyKeyError } from '../errors.js';
 import type { Tx, UnitOfWork } from '../ports.js';
 import { PSP_OWNER } from '../topup-service.js';
 import { collectionsOf, type Collections } from './collections.js';
-import { toTransferRecord } from './mappers.js';
+import { toReversalRequest, toTransferRecord } from './mappers.js';
 
 const DUPLICATE_KEY = 11000;
 
@@ -115,6 +115,56 @@ const txFor = (c: Collections, session: ClientSession): Tx => ({
           $or: [{ refundedMinor: { $exists: false } }, { refundedMinor: 0n }],
         },
         { $set: { status: transition('completed', 'reverse') } },
+        { session },
+      );
+      return result.matchedCount === 1;
+    },
+  },
+  reversalRequests: {
+    insert: async (r) => {
+      await c.reversalRequests.insertOne(
+        {
+          _id: r.id,
+          transferId: r.transferId,
+          reason: r.reason,
+          requestedBy: r.requestedBy,
+          status: r.status,
+          createdAt: r.createdAt,
+        },
+        { session },
+      );
+    },
+    get: async (id) => {
+      const d = await c.reversalRequests.findOne({ _id: id }, { session });
+      return d ? toReversalRequest(d) : undefined;
+    },
+    findPendingForTransfer: async (transferId) => {
+      const d = await c.reversalRequests.findOne({ transferId, status: 'pending' }, { session });
+      return d ? toReversalRequest(d) : undefined;
+    },
+    list: async (status, limit) => {
+      const docs = await c.reversalRequests
+        .find(status === undefined ? {} : { status }, { session })
+        .sort({ createdAt: -1, _id: -1 })
+        .limit(limit)
+        .toArray();
+      return docs.map(toReversalRequest);
+    },
+    decide: async (id, decision) => {
+      // One conditional update: of two operators deciding at once only one sees it still pending.
+      const result = await c.reversalRequests.updateOne(
+        { _id: id, status: 'pending' },
+        {
+          $set: {
+            status: decision.status,
+            decidedBy: decision.decidedBy,
+            decidedAt: decision.decidedAt,
+            ...(decision.reversalTransferId === undefined
+              ? {}
+              : { reversalTransferId: decision.reversalTransferId }),
+            ...(decision.note === undefined ? {} : { note: decision.note }),
+          },
+        },
         { session },
       );
       return result.matchedCount === 1;

@@ -32,6 +32,35 @@ export interface TransferRecord {
   readonly createdAt: Date;
 }
 
+export type ReversalRequestStatus = 'pending' | 'approved' | 'rejected';
+
+/**
+ * An operator asked to undo a payment; a different operator decides. The record is never deleted and
+ * only ever changes from pending to decided, so it is also the audit trail of the decision.
+ */
+export interface ReversalRequest {
+  readonly id: string;
+  readonly transferId: string;
+  readonly reason: string;
+  readonly requestedBy: string;
+  readonly status: ReversalRequestStatus;
+  readonly createdAt: Date;
+  readonly decidedBy?: string;
+  readonly decidedAt?: Date;
+  /** The reversal transfer, once approved. */
+  readonly reversalTransferId?: string;
+  /** Why it was rejected. */
+  readonly note?: string;
+}
+
+export interface ReversalDecision {
+  readonly status: 'approved' | 'rejected';
+  readonly decidedBy: string;
+  readonly decidedAt: Date;
+  readonly reversalTransferId?: string;
+  readonly note?: string;
+}
+
 export interface IdempotencyRecord {
   readonly ownerId: string;
   readonly key: string;
@@ -75,6 +104,18 @@ export interface Tx {
      * only: what a wallet received from the provider recently, with how much was already taken back.
      */
     recentTopUps(walletId: string, since: Date): Promise<readonly TransferRecord[]>;
+  };
+  readonly reversalRequests: {
+    insert(request: ReversalRequest): Promise<void>;
+    get(id: string): Promise<ReversalRequest | undefined>;
+    findPendingForTransfer(transferId: string): Promise<ReversalRequest | undefined>;
+    /** Newest first. */
+    list(
+      status: ReversalRequestStatus | undefined,
+      limit: number,
+    ): Promise<readonly ReversalRequest[]>;
+    /** Atomically decides a request that is still pending. Returns false (changing nothing) otherwise. */
+    decide(id: string, decision: ReversalDecision): Promise<boolean>;
   };
   readonly idempotency: {
     find(ownerId: string, key: string): Promise<IdempotencyRecord | undefined>;

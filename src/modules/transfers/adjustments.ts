@@ -159,35 +159,54 @@ export class RefundService extends Adjustment {
 export class ReversalService extends Adjustment {
   async execute(command: ReversalCommand): Promise<TransferResult> {
     const requestHash = hash(['reversal', command.transferId, command.reason]);
-    return this.run(command.operatorId, command.idempotencyKey, requestHash, async (tx, id) => {
-      const original = await tx.transfers.get(command.transferId);
-      if (!original) throw new TransferNotFoundError();
-      if (
-        !isPayment(original) ||
-        original.status !== 'completed' ||
-        (original.refundedMinor ?? 0n) > 0n
-      ) {
-        throw new NotReversibleError();
-      }
-      const payer = await tx.accounts.get(original.fromAccountId);
-      const recipient = await tx.accounts.get(original.toAccountId);
-      if (!payer || !recipient)
-        throw new Error(`transfer ${original.id} points to a missing account`);
-      if (!(await tx.transfers.markReversed(original.id))) throw new NotReversibleError();
-      return this.settle(
-        tx,
-        {
-          id,
-          ownerId: command.operatorId,
-          kind: 'reversal',
-          relatedTransferId: original.id,
-          reason: command.reason,
-        },
-        recipient,
-        payer,
-        original.amount,
-      );
-    });
+    return this.run(command.operatorId, command.idempotencyKey, requestHash, (tx, id) =>
+      this.reverseIn(tx, {
+        id,
+        operatorId: command.operatorId,
+        transferId: command.transferId,
+        reason: command.reason,
+      }),
+    );
+  }
+
+  /** Whether a payment may still be reversed (the same rules `reverseIn` enforces). Throws if not. */
+  async assertReversible(tx: Tx, transferId: string): Promise<TransferRecord> {
+    const original = await tx.transfers.get(transferId);
+    if (!original) throw new TransferNotFoundError();
+    if (
+      !isPayment(original) ||
+      original.status !== 'completed' ||
+      (original.refundedMinor ?? 0n) > 0n
+    ) {
+      throw new NotReversibleError();
+    }
+    return original;
+  }
+
+  /** The reversal itself, inside the caller's transaction. */
+  async reverseIn(
+    tx: Tx,
+    command: { id: string; operatorId: string; transferId: string; reason: string },
+  ): Promise<TransferRecord> {
+    const original = await this.assertReversible(tx, command.transferId);
+    const payer = await tx.accounts.get(original.fromAccountId);
+    const recipient = await tx.accounts.get(original.toAccountId);
+    if (!payer || !recipient)
+      throw new Error(`transfer ${original.id} points to a missing account`);
+    if (!(await tx.transfers.markReversed(original.id))) throw new NotReversibleError();
+    return this.settle(
+      tx,
+      {
+        id: command.id,
+        ownerId: command.operatorId,
+        kind: 'reversal',
+        relatedTransferId: original.id,
+        reason: command.reason,
+      },
+      recipient,
+      payer,
+      original.amount,
+    );
   }
 }
 

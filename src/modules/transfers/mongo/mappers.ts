@@ -1,5 +1,6 @@
 import { money } from '../../../shared/money.js';
-import type { TransferKind, TransferRecord } from '../ports.js';
+import type { ReversalRequest, TransferKind, TransferRecord } from '../ports.js';
+import type { ReversalRequestDoc } from './collections.js';
 
 export const toTransferRecord = (d: {
   _id: string;
@@ -26,4 +27,17 @@ export const toTransferRecord = (d: {
   ...(d.relatedTransferId === undefined ? {} : { relatedTransferId: d.relatedTransferId }),
   ...(d.refundedMinor === undefined ? {} : { refundedMinor: d.refundedMinor }),
   ...(d.reason === undefined ? {} : { reason: d.reason }),
+});
+
+export const toReversalRequest = (d: ReversalRequestDoc): ReversalRequest => ({
+  id: d._id,
+  transferId: d.transferId,
+  reason: d.reason,
+  requestedBy: d.requestedBy,
+  status: d.status,
+  createdAt: d.createdAt,
+  ...(d.decidedBy === undefined ? {} : { decidedBy: d.decidedBy }),
+  ...(d.decidedAt === undefined ? {} : { decidedAt: d.decidedAt }),
+  ...(d.reversalTransferId === undefined ? {} : { reversalTransferId: d.reversalTransferId }),
+  ...(d.note === undefined ? {} : { note: d.note }),
 });

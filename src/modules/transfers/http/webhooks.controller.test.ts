@@ -300,13 +300,17 @@ describe('POST /webhooks/psp: chargebacks', () => {
     await deliver(event());
     const history = await http().get('/accounts/w1/history').set('x-user-id', 'alice');
     const transferId = (history.body as { items: { transferId: string }[] }).items[0]?.transferId;
-    const reversed = await http()
-      .post(`/operator/transfers/${String(transferId)}/reverse`)
-      .set('x-user-id', 'ops')
+    const asked = await http()
+      .post('/operator/reversal-requests')
+      .set('x-user-id', 'ops-1')
       .set('x-roles', 'operator')
       .set('idempotency-key', 'rev-1')
-      .send({ reason: 'disputed by the cardholder' });
-    expect(reversed.status).toBe(201);
+      .send({ transferId, reason: 'disputed by the cardholder' });
+    const approved = await http()
+      .post(`/operator/reversal-requests/${(asked.body as { id: string }).id}/approve`)
+      .set('x-user-id', 'ops-2')
+      .set('x-roles', 'operator');
+    expect([asked.status, approved.status]).toEqual([201, 200]);
 
     const res = await deliver(chargeback());
 

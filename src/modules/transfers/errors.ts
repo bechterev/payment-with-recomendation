@@ -14,6 +14,27 @@ export class NotRefundableError extends Error {
     super('this transfer cannot be refunded');
   }
 }
+export class ReversalRequestNotFoundError extends Error {
+  constructor() {
+    super('reversal request not found');
+  }
+}
+/** Approving a reversal you asked for yourself defeats the point of a second person. */
+export class SameOperatorError extends Error {
+  constructor() {
+    super('a reversal must be approved by a different operator than the one who asked for it');
+  }
+}
+export class ReversalRequestDecidedError extends Error {
+  constructor() {
+    super('this reversal request was already decided');
+  }
+}
+export class ReversalAlreadyRequestedError extends Error {
+  constructor() {
+    super('a reversal of this transfer is already waiting for approval');
+  }
+}
 /** A chargeback for a top-up that an operator already reversed by hand: nothing is left to take back. */
 export class AlreadyReversedError extends Error {
   constructor() {

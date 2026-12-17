@@ -1,7 +1,7 @@
 import type { Collection, Db } from 'mongodb';
 import type { Currency } from '../../../shared/money.js';
 import type { AccountKind, Direction, TransferStatus } from '../../ledger/index.js';
-import type { TransferKind } from '../ports.js';
+import type { ReversalRequestStatus, TransferKind } from '../ports.js';
 
 export interface AccountDoc {
   _id: string;
@@ -42,6 +42,18 @@ export interface ProfileDoc {
   displayName: string;
   updatedAt: Date;
 }
+export interface ReversalRequestDoc {
+  _id: string;
+  transferId: string;
+  reason: string;
+  requestedBy: string;
+  status: ReversalRequestStatus;
+  createdAt: Date;
+  decidedBy?: string;
+  decidedAt?: Date;
+  reversalTransferId?: string;
+  note?: string;
+}
 export interface IdempotencyDoc {
   ownerId: string;
   key: string;
@@ -55,6 +67,7 @@ export interface Collections {
   readonly transfers: Collection<TransferDoc>;
   readonly idempotency: Collection<IdempotencyDoc>;
   readonly profiles: Collection<ProfileDoc>;
+  readonly reversalRequests: Collection<ReversalRequestDoc>;
 }
 
 export const collectionsOf = (db: Db): Collections => ({
@@ -63,4 +76,5 @@ export const collectionsOf = (db: Db): Collections => ({
   transfers: db.collection<TransferDoc>('transfers'),
   idempotency: db.collection<IdempotencyDoc>('idempotency_keys'),
   profiles: db.collection<ProfileDoc>('profiles'),
+  reversalRequests: db.collection<ReversalRequestDoc>('reversal_requests'),
 });

@@ -5,7 +5,7 @@ Status: accepted.
 ## Two different things
 
 - **Refund**: the recipient of a payment sends all or part of it back. It is the recipient's own decision, so the recipient triggers it (`POST /transfers/:id/refund`). Partial and repeated refunds are allowed, up to the paid amount in total.
-- **Reversal**: an operator undoes a whole payment (a mistake, a duplicate, a chargeback). It needs the `operator` role (`POST /operator/transfers/:id/reverse`) and a written reason. The original becomes `reversed`.
+- **Reversal**: an operator undoes a whole payment (a mistake, a duplicate, a chargeback). It needs the `operator` role and a written reason, and since ADR 0018 it is a request that a second operator approves (`/operator/reversal-requests`). The original becomes `reversed`.
 
 ## Rules
 
@@ -32,6 +32,6 @@ Tokens may carry `roles: ["operator"]`; any other role makes the token invalid (
 ## Not done
 
 - A provider chargeback is handled by the webhook itself, not by a reversal: see ADR 0016.
-- No audit trail beyond the reversal record (operator id, reason, time); no approval by a second person.
+- No audit trail beyond the reversal record (operator id, reason, time). Approval by a second person: see ADR 0018.
 - Fees are not modelled, so nothing is kept back on a refund.
 - The assistant has no refund or reversal tool, by design: it never moves money.

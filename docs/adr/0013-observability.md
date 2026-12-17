@@ -24,10 +24,11 @@ Query strings, headers (so no tokens or cookies), request and response bodies, e
 - money trouble: `increase(domain_errors_total{code="insufficient_funds"}[15m])` far above normal, or any rise of `idempotency_conflict` (clients reusing keys wrongly)
 - attacks and broken clients: `sum(rate(http_requests_total{status=~"401|403"}[5m]))`
 - chargebacks that cost money: `increase(wallets_overdrawn_total[1h]) > 0`; unusual chargeback volume: `sum(rate(chargebacks_total{outcome="applied"}[1h]))`
+- an operator trying to approve their own reversal request: `increase(domain_errors_total{code="same_operator"}[1h]) > 0` (ADR 0018)
 - the service is up but cannot work: readiness probe failing.
 
 ## Limits
 
 - Metrics live in the process memory and restart from zero; with several instances each is scraped separately and summed by Prometheus.
 - No distributed tracing, no log shipping, no business metrics such as "money moved per hour" (they can be derived from the ledger).
-- No rate limiting of failed logins and no audit log of operator actions beyond the reversal records.
+- No rate limiting of failed logins and no audit log of operator actions beyond the reversal requests (ADR 0018).

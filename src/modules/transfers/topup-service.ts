@@ -29,6 +29,7 @@ export class TopUpService {
       fromAccountId: pspAccountId(event.amount.currency),
       toAccountId: event.walletId,
       amount: event.amount,
+      toMustBeWallet: true,
     });
     return { replayed };
   }
