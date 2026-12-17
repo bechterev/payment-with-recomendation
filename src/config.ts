@@ -22,6 +22,8 @@ const envSchema = z.object({
   AUTH_JWT_AUDIENCE: optional(z.string().min(1).max(128)),
   /** Seconds that money from a provider top-up cannot be spent (0 = no hold). At most 30 days. */
   FUNDS_HOLD_SECONDS: optional(z.coerce.number().int().min(0).max(2_592_000)),
+  /** Minor units of money on hold that may be spent anyway, per wallet (0 = none), ADR 0019. */
+  FUNDS_HOLD_ALLOWANCE_MINOR: optional(z.string().regex(/^\d{1,18}$/)),
   ASSISTANT_PROVIDER: optional(z.enum(['disabled', 'openai-compatible', 'anthropic', 'http'])),
   ASSISTANT_MODEL: optional(z.string().min(1)),
   ASSISTANT_BASE_URL: optional(z.string().min(1)),
@@ -52,6 +54,8 @@ export interface AppConfig {
   readonly auth: { readonly secret: string; readonly issuer: string; readonly audience: string };
   /** How long money from a provider top-up cannot be spent, in seconds (0 = no hold, see ADR 0017). */
   readonly fundsHoldSeconds: number;
+  /** Money on hold that a wallet may spend anyway, in minor units (0 = none, see ADR 0019). */
+  readonly fundsHoldAllowanceMinor: bigint;
   readonly assistant: {
     /** Undefined = the assistant is switched off and its routes do not exist. */
     readonly model: ModelConfig | undefined;
@@ -195,6 +199,7 @@ export const loadConfig = (env: Readonly<Record<string, string | undefined>>): A
       audience: data.AUTH_JWT_AUDIENCE ?? 'payment-ai',
     },
     fundsHoldSeconds: data.FUNDS_HOLD_SECONDS ?? 0,
+    fundsHoldAllowanceMinor: BigInt(data.FUNDS_HOLD_ALLOWANCE_MINOR ?? '0'),
     assistant: {
       model,
       options: {

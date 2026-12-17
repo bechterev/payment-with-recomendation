@@ -35,6 +35,11 @@ export interface TransferDeps {
    * hold). Limits what a chargeback can cost: see ADR 0017.
    */
   readonly holdMs?: number;
+  /**
+   * How much of the money on hold a wallet may spend anyway (minor units; missing or 0 = none). It
+   * caps what one user can take out of fresh top-ups before a chargeback: see ADR 0019.
+   */
+  readonly holdAllowance?: bigint;
 }
 
 const hashRequest = (c: TransferCommand): string =>
@@ -128,6 +133,8 @@ export class TransferService {
     if (holdMs <= 0 || from.kind !== 'wallet') return 0n;
     const since = new Date(this.deps.clock.now().getTime() - holdMs);
     const recent = await tx.transfers.recentTopUps(from.id, since);
-    return recent.reduce((sum, t) => sum + t.amount.amount - (t.refundedMinor ?? 0n), 0n);
+    const held = recent.reduce((sum, t) => sum + t.amount.amount - (t.refundedMinor ?? 0n), 0n);
+    const allowance = this.deps.holdAllowance ?? 0n;
+    return held > allowance ? held - allowance : 0n;
   }
 }

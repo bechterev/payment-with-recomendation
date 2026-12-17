@@ -17,6 +17,7 @@ import type { AccountRepository, TransferHistoryRepository, UnitOfWork } from '.
 import {
   ACCOUNT_REPOSITORY,
   CLOCK,
+  FUNDS_HOLD_ALLOWANCE,
   FUNDS_HOLD_MS,
   TRANSFER_HISTORY,
   UNIT_OF_WORK,
@@ -39,13 +40,22 @@ import { TransferService } from './transfer-service.js';
   providers: [
     {
       provide: TransferService,
-      inject: [UNIT_OF_WORK, { token: FUNDS_HOLD_MS, optional: true }],
-      useFactory: (uow: UnitOfWork, holdMs: number | undefined): TransferService =>
+      inject: [
+        UNIT_OF_WORK,
+        { token: FUNDS_HOLD_MS, optional: true },
+        { token: FUNDS_HOLD_ALLOWANCE, optional: true },
+      ],
+      useFactory: (
+        uow: UnitOfWork,
+        holdMs: number | undefined,
+        holdAllowance: bigint | undefined,
+      ): TransferService =>
         new TransferService({
           uow,
           clock: systemClock,
           newId: () => randomUUID(),
           ...(holdMs === undefined ? {} : { holdMs }),
+          ...(holdAllowance === undefined ? {} : { holdAllowance }),
         }),
     },
     {

@@ -23,6 +23,6 @@ A chargeback can arrive days after a card top-up (ADR 0016). If the user has alr
 
 - A hold is a delay, not insurance. A dispute that arrives after the hold still costs the platform when the money was spent.
 - Refunds (ADR 0012) and operator reversals are not held: a refund can only return what someone paid the wallet, up to that payment, so it does not turn held funds into spendable ones elsewhere.
-- Everyone is treated the same: there is no shorter hold for trusted users and no per-user limit on exposure. Those need product rules (risk scoring, KYC).
+- Everyone is treated the same: there is no shorter hold for trusted users. A per-wallet allowance that bounds the exposure exists (ADR 0019). Those need product rules (risk scoring, KYC).
 - The hold is read in the same transaction as the debit. A top-up that arrives between the two only adds to the hold, so the race errs on the safe side.
 - The query uses the existing `(toAccountId, createdAt)` index on transfers; a wallet with a huge number of top-ups inside the hold window would make the sum slower.

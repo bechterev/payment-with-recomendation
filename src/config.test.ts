@@ -19,6 +19,7 @@ describe('loadConfig', () => {
       pspWebhookSecret: secret,
       auth: { secret: jwtSecret, issuer: 'payment-ai', audience: 'payment-ai' },
       fundsHoldSeconds: 0,
+      fundsHoldAllowanceMinor: 0n,
       assistant: { model: undefined, options: {} },
     });
   });
@@ -66,6 +67,20 @@ describe('loadConfig', () => {
       expect(loadConfig({ ...base, FUNDS_HOLD_SECONDS: '86400' }).fundsHoldSeconds).toBe(86_400);
       expect(loadConfig({ ...base, FUNDS_HOLD_SECONDS: '2592000' }).fundsHoldSeconds).toBe(
         2_592_000,
+      );
+    });
+    it('reads the allowance of recent top-up money that may be spent at once (default none)', () => {
+      expect(loadConfig(base).fundsHoldAllowanceMinor).toBe(0n);
+      expect(loadConfig({ ...base, FUNDS_HOLD_ALLOWANCE_MINOR: '' }).fundsHoldAllowanceMinor).toBe(
+        0n,
+      );
+      expect(
+        loadConfig({ ...base, FUNDS_HOLD_ALLOWANCE_MINOR: '5000' }).fundsHoldAllowanceMinor,
+      ).toBe(5000n);
+    });
+    it.each(['-1', '1.5', 'much', '1000000000000000000'])('refuses the allowance %s', (value) => {
+      expect(() => loadConfig({ ...base, FUNDS_HOLD_ALLOWANCE_MINOR: value })).toThrow(
+        /FUNDS_HOLD_ALLOWANCE_MINOR/,
       );
     });
     it.each(['-1', '1.5', 'a day', '2592001'])('refuses %s', (value) => {

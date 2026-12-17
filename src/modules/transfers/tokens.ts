@@ -6,6 +6,8 @@ export const PSP_WEBHOOK_SECRET = Symbol('PSP_WEBHOOK_SECRET');
 export const CLOCK = Symbol('CLOCK');
 /** How long funds from a provider top-up cannot be spent, in milliseconds (0 = no hold). */
 export const FUNDS_HOLD_MS = Symbol('FUNDS_HOLD_MS');
+/** How much of the funds on hold may be spent anyway, in minor units (0 = none), ADR 0019. */
+export const FUNDS_HOLD_ALLOWANCE = Symbol('FUNDS_HOLD_ALLOWANCE');
 export const TRANSFER_HISTORY = Symbol('TRANSFER_HISTORY');
 /** The shared MongoClient provided by MongoPersistenceModule (other modules store their data in the same database). */
 export const MONGO_CLIENT = Symbol('MONGO_CLIENT');

@@ -336,6 +336,35 @@ describe('funds hold on MongoDB', () => {
 
     expect(await balanceDoc('acc-alice')).toBe(0n);
   });
+  it('lets a wallet spend the allowance from a fresh top-up and holds the rest', async () => {
+    const withAllowance = new TransferService({
+      uow: new MongoUnitOfWork(client, db),
+      clock: { now: () => new Date(now.value) },
+      newId: () => randomUUID(),
+      holdMs: HOUR,
+      holdAllowance: 200n,
+    });
+    await topUpAlice('evt-h1', 500n); // alice: 1000 of her own + 500 on hold, 200 of it spendable
+
+    await withAllowance.execute({
+      ownerId: 'alice',
+      idempotencyKey: 'allow-1',
+      fromAccountId: 'acc-alice',
+      toAccountId: 'acc-bob',
+      amount: money(1200n, 'EUR'),
+    });
+    await expect(
+      withAllowance.execute({
+        ownerId: 'alice',
+        idempotencyKey: 'allow-2',
+        fromAccountId: 'acc-alice',
+        toAccountId: 'acc-bob',
+        amount: money(1n, 'EUR'),
+      }),
+    ).rejects.toBeInstanceOf(InsufficientFundsError);
+
+    expect(await balanceDoc('acc-alice')).toBe(300n);
+  });
   it('holds less after the provider took part of it back', async () => {
     await topUpAlice('evt-h1', 500n);
     await heldChargebacks.execute({

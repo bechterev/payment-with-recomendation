@@ -28,10 +28,14 @@ let topUps: TopUpService;
 let chargebacks: ChargebackService;
 let keys = 0;
 
-const build = (holdMs?: number): void => {
+const build = (holdMs?: number, holdAllowance?: bigint): void => {
   let n = 0;
   const deps = { uow: store.uow, clock, newId: () => `id-${String((n += 1))}` };
-  transfers = new TransferService(holdMs === undefined ? deps : { ...deps, holdMs });
+  transfers = new TransferService({
+    ...deps,
+    ...(holdMs === undefined ? {} : { holdMs }),
+    ...(holdAllowance === undefined ? {} : { holdAllowance }),
+  });
   topUps = new TopUpService(transfers);
   chargebacks = new ChargebackService(deps);
 };
@@ -141,5 +145,48 @@ describe('funds from a recent top-up are on hold', () => {
   });
   it('still says plain "insufficient funds" when nothing is on hold', async () => {
     await expect(pay(1n)).rejects.toThrow(/^insufficient funds$/);
+  });
+});
+
+describe('an allowance of recent top-up money that may be spent at once', () => {
+  beforeEach(() => {
+    build(HOUR, 200n);
+  });
+
+  it('lets a user spend up to the allowance from a fresh top-up, and holds the rest', async () => {
+    await topUp('evt-1', 500n);
+
+    await pay(200n);
+    await expect(pay(1n)).rejects.toThrow(/on hold/);
+
+    expect([store.balance(alice.id), store.balance(bob.id)]).toEqual([300n, 200n]);
+  });
+  it('does not hold a top-up that is smaller than the allowance', async () => {
+    await topUp('evt-1', 150n);
+
+    await pay(150n);
+
+    expect(store.balance(alice.id)).toBe(0n);
+  });
+  it('counts all recent top-ups together against one allowance, not one allowance each', async () => {
+    await topUp('evt-1', 150n);
+    await topUp('evt-2', 150n);
+
+    await pay(200n);
+    await expect(pay(1n)).rejects.toBeInstanceOf(InsufficientFundsError);
+
+    expect(store.balance(alice.id)).toBe(100n);
+  });
+  it('bounds what a chargeback can leave unrecovered: the allowance, not the whole top-up', async () => {
+    await topUp('evt-1', 500n);
+    await pay(200n);
+
+    await chargebacks.execute({
+      eventId: 'cb-1',
+      paymentEventId: 'evt-1',
+      amount: money(500n, 'EUR'),
+    });
+
+    expect(store.balance(alice.id)).toBe(-200n);
   });
 });
