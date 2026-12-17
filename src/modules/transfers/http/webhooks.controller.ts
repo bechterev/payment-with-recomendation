@@ -4,6 +4,7 @@ import {
   Headers,
   HttpCode,
   Inject,
+  Optional,
   Post,
   Req,
   UnauthorizedException,
@@ -11,10 +12,12 @@ import {
 } from '@nestjs/common';
 import type { Request } from 'express';
 import type { Clock } from '../../../shared/clock.js';
+import { MetricsRegistry, type Counter } from '../../../shared/observability/registry.js';
 import { ChargebackService } from '../adjustments.js';
 import { AlreadyReversedError } from '../errors.js';
 import { verifySignature } from '../psp-signature.js';
-import { CLOCK, PSP_WEBHOOK_SECRET } from '../tokens.js';
+import type { AccountRepository } from '../ports.js';
+import { ACCOUNT_REPOSITORY, CLOCK, PSP_WEBHOOK_SECRET } from '../tokens.js';
 import { TopUpService } from '../topup-service.js';
 import { pspEventSchema } from './schemas.js';
 
@@ -28,7 +31,23 @@ export class WebhooksController {
     @Inject(ChargebackService) private readonly chargebacks: ChargebackService,
     @Inject(PSP_WEBHOOK_SECRET) private readonly secret: string,
     @Inject(CLOCK) private readonly clock: Clock,
-  ) {}
+    @Inject(ACCOUNT_REPOSITORY) private readonly accounts: AccountRepository,
+    @Optional() @Inject(MetricsRegistry) registry?: MetricsRegistry,
+  ) {
+    this.chargebackCounter = registry?.counter(
+      'chargebacks_total',
+      'Provider chargebacks processed, by outcome.',
+      ['outcome'],
+    );
+    this.overdrawnCounter = registry?.counter(
+      'wallets_overdrawn_total',
+      'Chargebacks that left a wallet below zero: money the platform has to recover.',
+      [],
+    );
+  }
+
+  private readonly chargebackCounter: Counter | undefined;
+  private readonly overdrawnCounter: Counter | undefined;
 
   /** No user auth here: the caller is the provider, proven by the HMAC signature over the raw body. */
   @Post('psp')
@@ -55,19 +74,30 @@ export class WebhooksController {
 
     if (event.data.kind === 'chargeback') {
       try {
-        const { replayed } = await this.chargebacks.execute({
+        const { transfer, replayed } = await this.chargebacks.execute({
           eventId: event.data.id,
           paymentEventId: event.data.paymentEventId,
           amount: event.data.amount,
         });
+        this.chargebackCounter?.inc({ outcome: replayed ? 'duplicate' : 'applied' });
+        if (!replayed) await this.countIfOverdrawn(transfer.fromAccountId);
         return { status: replayed ? 'duplicate' : 'charged_back' };
       } catch (error) {
         // Acknowledged (2xx), or the provider would retry for days a dispute that needs no action.
-        if (error instanceof AlreadyReversedError) return { status: 'already_reversed' };
+        if (error instanceof AlreadyReversedError) {
+          this.chargebackCounter?.inc({ outcome: 'already_reversed' });
+          return { status: 'already_reversed' };
+        }
         throw error;
       }
     }
     const { replayed } = await this.topUp.credit(event.data);
     return { status: replayed ? 'duplicate' : 'credited' };
+  }
+
+  /** The wallet the chargeback was taken from: below zero means the user had already spent the money. */
+  private async countIfOverdrawn(walletId: string): Promise<void> {
+    const wallet = await this.accounts.findById(walletId);
+    if (wallet !== undefined && wallet.balance < 0n) this.overdrawnCounter?.inc();
   }
 }

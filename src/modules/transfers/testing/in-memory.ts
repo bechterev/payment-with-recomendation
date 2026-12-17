@@ -1,4 +1,5 @@
 import { transition, type LedgerEntry } from '../../ledger/index.js';
+import { PSP_OWNER } from '../topup-service.js';
 import {
   DuplicateAccountNumberError,
   DuplicateIdempotencyKeyError,
@@ -167,7 +168,9 @@ export class InMemoryStore {
         get: (id) => Promise.resolve(toRecord(s.accounts.get(id))),
         debit: (account, amount, options) => {
           const r = row(account.id);
-          const covered = r.balance >= amount.amount || options?.allowOverdraft === true;
+          const covered =
+            r.balance >= amount.amount + (options?.reserve ?? 0n) ||
+            options?.allowOverdraft === true;
           if (account.kind === 'wallet' && !covered) return Promise.resolve(false);
           r.balance -= amount.amount;
           return Promise.resolve(true);
@@ -198,6 +201,16 @@ export class InMemoryStore {
           s.transfers.set(id, { ...t, refundedMinor: total });
           return Promise.resolve(true);
         },
+        recentTopUps: (walletId, since) =>
+          Promise.resolve(
+            [...s.transfers.values()].filter(
+              (t) =>
+                t.toAccountId === walletId &&
+                t.ownerId === PSP_OWNER &&
+                (t.kind === undefined || t.kind === 'payment') &&
+                t.createdAt.getTime() > since.getTime(),
+            ),
+          ),
         markReversed: (id) => {
           const t = s.transfers.get(id);
           if (t?.status !== 'completed' || (t.refundedMinor ?? 0n) > 0n)

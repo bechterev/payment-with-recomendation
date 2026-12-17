@@ -8,6 +8,7 @@ import {
 import { transition } from '../../ledger/index.js';
 import { DuplicateIdempotencyKeyError } from '../errors.js';
 import type { Tx, UnitOfWork } from '../ports.js';
+import { PSP_OWNER } from '../topup-service.js';
 import { collectionsOf, type Collections } from './collections.js';
 import { toTransferRecord } from './mappers.js';
 
@@ -26,7 +27,7 @@ const txFor = (c: Collections, session: ClientSession): Tx => ({
       const filter =
         account.kind === 'external' || options?.allowOverdraft === true
           ? { _id: account.id }
-          : { _id: account.id, balance: { $gte: amount.amount } };
+          : { _id: account.id, balance: { $gte: amount.amount + (options?.reserve ?? 0n) } };
       const result = await c.accounts.updateOne(
         filter,
         { $inc: { balance: -amount.amount } },
@@ -91,6 +92,20 @@ const txFor = (c: Collections, session: ClientSession): Tx => ({
         { session },
       );
       return result.matchedCount === 1;
+    },
+    recentTopUps: async (walletId, since) => {
+      const docs = await c.transfers
+        .find(
+          {
+            toAccountId: walletId,
+            ownerId: PSP_OWNER,
+            createdAt: { $gt: since },
+            $or: [{ kind: { $exists: false } }, { kind: 'payment' }],
+          },
+          { session },
+        )
+        .toArray();
+      return docs.map(toTransferRecord);
     },
     markReversed: async (id) => {
       const result = await c.transfers.updateOne(

@@ -13,7 +13,13 @@ import { AccountService } from './account-service.js';
 import { AccountsController } from './http/accounts.controller.js';
 import { HistoryService } from './history-service.js';
 import type { AccountRepository, TransferHistoryRepository, UnitOfWork } from './ports.js';
-import { ACCOUNT_REPOSITORY, CLOCK, TRANSFER_HISTORY, UNIT_OF_WORK } from './tokens.js';
+import {
+  ACCOUNT_REPOSITORY,
+  CLOCK,
+  FUNDS_HOLD_MS,
+  TRANSFER_HISTORY,
+  UNIT_OF_WORK,
+} from './tokens.js';
 import { TopUpService } from './topup-service.js';
 import { TransferApi } from './transfer-api.js';
 import { TransferService } from './transfer-service.js';
@@ -32,9 +38,14 @@ import { TransferService } from './transfer-service.js';
   providers: [
     {
       provide: TransferService,
-      inject: [UNIT_OF_WORK],
-      useFactory: (uow: UnitOfWork): TransferService =>
-        new TransferService({ uow, clock: systemClock, newId: () => randomUUID() }),
+      inject: [UNIT_OF_WORK, { token: FUNDS_HOLD_MS, optional: true }],
+      useFactory: (uow: UnitOfWork, holdMs: number | undefined): TransferService =>
+        new TransferService({
+          uow,
+          clock: systemClock,
+          newId: () => randomUUID(),
+          ...(holdMs === undefined ? {} : { holdMs }),
+        }),
     },
     {
       provide: RefundService,

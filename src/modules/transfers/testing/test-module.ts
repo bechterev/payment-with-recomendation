@@ -1,6 +1,7 @@
 import { Module, type DynamicModule } from '@nestjs/common';
 import {
   ACCOUNT_REPOSITORY,
+  FUNDS_HOLD_MS,
   PROFILE_REPOSITORY,
   PSP_WEBHOOK_SECRET,
   TRANSFER_HISTORY,
@@ -9,6 +10,7 @@ import {
 import { AUTHENTICATOR } from '../../../shared/http/auth.guard.js';
 import { headerAuthenticator } from '../../../shared/http/testing/header-authenticator.js';
 import { systemClock } from '../../../shared/clock.js';
+import { MetricsRegistry } from '../../../shared/observability/registry.js';
 import { InMemoryRateLimiter } from '../../../shared/rate-limit/limiter.js';
 import { RATE_LIMITER } from '../../../shared/rate-limit/tokens.js';
 import type { InMemoryStore } from './in-memory.js';
@@ -19,7 +21,10 @@ export const TEST_PSP_SECRET = 'test-secret-0123456789';
 class TestPersistenceModule {}
 
 /** Global module standing in for the Mongo persistence and PSP config modules in HTTP tests. */
-export const persistence = (store: InMemoryStore): DynamicModule => ({
+export const persistence = (
+  store: InMemoryStore,
+  options: { readonly fundsHoldMs?: number } = {},
+): DynamicModule => ({
   module: TestPersistenceModule,
   global: true,
   providers: [
@@ -28,8 +33,10 @@ export const persistence = (store: InMemoryStore): DynamicModule => ({
     { provide: TRANSFER_HISTORY, useValue: store.history },
     { provide: PROFILE_REPOSITORY, useValue: store.profiles },
     { provide: PSP_WEBHOOK_SECRET, useValue: TEST_PSP_SECRET },
+    { provide: FUNDS_HOLD_MS, useValue: options.fundsHoldMs ?? 0 },
     { provide: AUTHENTICATOR, useValue: headerAuthenticator },
     { provide: RATE_LIMITER, useValue: new InMemoryRateLimiter(systemClock) },
+    { provide: MetricsRegistry, useValue: new MetricsRegistry() },
   ],
   exports: [
     UNIT_OF_WORK,
@@ -37,7 +44,9 @@ export const persistence = (store: InMemoryStore): DynamicModule => ({
     TRANSFER_HISTORY,
     PROFILE_REPOSITORY,
     PSP_WEBHOOK_SECRET,
+    FUNDS_HOLD_MS,
     AUTHENTICATOR,
     RATE_LIMITER,
+    MetricsRegistry,
   ],
 });

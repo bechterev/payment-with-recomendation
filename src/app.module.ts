@@ -22,7 +22,7 @@ export class AppModule {
         AuthModule.forRoot(config.auth),
         ObservabilityModule.forRoot(),
         MongoPersistenceModule.forRoot({ uri: config.mongoUri, dbName: config.mongoDb }),
-        PspConfigModule.forRoot(config.pspWebhookSecret),
+        PspConfigModule.forRoot(config.pspWebhookSecret, config.fundsHoldSeconds),
         TransfersModule,
         // The assistant (and its routes) exists only when a model is configured.
         ...(config.assistant.model === undefined

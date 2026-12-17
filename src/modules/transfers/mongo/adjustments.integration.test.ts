@@ -286,3 +286,87 @@ describe('chargebacks on MongoDB', () => {
     expect(await balanceDoc('acc-carol')).toBe(200n);
   });
 });
+
+describe('funds hold on MongoDB', () => {
+  const HOUR = 3_600_000;
+  const now = { value: Date.parse('2026-01-01T00:00:00.000Z') };
+  let held: TransferService;
+  let heldTopUps: TopUpService;
+  let heldChargebacks: ChargebackService;
+  let n = 0;
+
+  beforeEach(() => {
+    now.value = Date.parse('2026-01-01T00:00:00.000Z');
+    const deps = {
+      uow: new MongoUnitOfWork(client, db),
+      clock: { now: () => new Date(now.value) },
+      newId: () => randomUUID(),
+    };
+    held = new TransferService({ ...deps, holdMs: HOUR });
+    heldTopUps = new TopUpService(held);
+    heldChargebacks = new ChargebackService(deps);
+  });
+  const topUpAlice = (id: string, cents: bigint): Promise<unknown> =>
+    heldTopUps.credit({ id, walletId: 'acc-alice', amount: money(cents, 'EUR') });
+  const payFromAlice = (cents: bigint): Promise<unknown> =>
+    held.execute({
+      ownerId: 'alice',
+      idempotencyKey: `hold-${String((n += 1))}`,
+      fromAccountId: 'acc-alice',
+      toAccountId: 'acc-bob',
+      amount: money(cents, 'EUR'),
+    });
+
+  it('keeps the money that arrived from the provider less than an hour ago', async () => {
+    await topUpAlice('evt-h1', 500n); // alice: 1000 of her own + 500 on hold
+
+    await payFromAlice(1000n);
+    await expect(payFromAlice(1n)).rejects.toBeInstanceOf(InsufficientFundsError);
+
+    expect(await balanceDoc('acc-alice')).toBe(500n);
+  });
+  it('releases it when the hold is over, to the millisecond', async () => {
+    await topUpAlice('evt-h1', 500n);
+    await payFromAlice(1000n);
+
+    now.value += HOUR - 1;
+    await expect(payFromAlice(1n)).rejects.toBeInstanceOf(InsufficientFundsError);
+    now.value += 1;
+    await payFromAlice(500n);
+
+    expect(await balanceDoc('acc-alice')).toBe(0n);
+  });
+  it('holds less after the provider took part of it back', async () => {
+    await topUpAlice('evt-h1', 500n);
+    await heldChargebacks.execute({
+      eventId: 'cb-h1',
+      paymentEventId: 'evt-h1',
+      amount: money(200n, 'EUR'),
+    });
+
+    await payFromAlice(1000n);
+
+    expect(await balanceDoc('acc-alice')).toBe(300n);
+    await expect(payFromAlice(1n)).rejects.toBeInstanceOf(InsufficientFundsError);
+  });
+  it('does not hold what other users paid', async () => {
+    await transfers.execute({
+      ownerId: 'alice',
+      idempotencyKey: nextKey(),
+      fromAccountId: 'acc-alice',
+      toAccountId: 'acc-bob',
+      amount: money(400n, 'EUR'),
+    });
+    await held.execute({
+      ownerId: 'bob',
+      idempotencyKey: nextKey(),
+      fromAccountId: 'acc-bob',
+      toAccountId: 'acc-alice',
+      amount: money(400n, 'EUR'),
+    });
+
+    await payFromAlice(1000n);
+
+    expect(await balanceDoc('acc-alice')).toBe(0n);
+  });
+});

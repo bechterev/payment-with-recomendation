@@ -23,6 +23,7 @@ Query strings, headers (so no tokens or cookies), request and response bodies, e
 - slow payments: `histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{route="/transfers"}[5m]))) > 1`
 - money trouble: `increase(domain_errors_total{code="insufficient_funds"}[15m])` far above normal, or any rise of `idempotency_conflict` (clients reusing keys wrongly)
 - attacks and broken clients: `sum(rate(http_requests_total{status=~"401|403"}[5m]))`
+- chargebacks that cost money: `increase(wallets_overdrawn_total[1h]) > 0`; unusual chargeback volume: `sum(rate(chargebacks_total{outcome="applied"}[1h]))`
 - the service is up but cannot work: readiness probe failing.
 
 ## Limits

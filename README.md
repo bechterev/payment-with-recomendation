@@ -55,6 +55,8 @@ Limits (ADR 0015): lookups, transfers, refunds, reversals, draft confirmations a
 
 Chargebacks (ADR 0016): the PSP webhook also accepts `payment.charged_back` (`{ id, type, paymentId, amount }`, `paymentId` = the id of the `payment.succeeded` event). The money is taken back from the wallet even if it was spent, so the balance can go negative; a negative wallet cannot pay until topped up.
 
+Hold (ADR 0017): set `FUNDS_HOLD_SECONDS` (for example `86400`) and money that arrived from a card top-up cannot be spent until that time has passed; a payment that would touch it gets `422 insufficient_funds` saying the funds are on hold. `0` (the default) switches it off.
+
 Operations (ADR 0013): every response has `x-request-id`; one JSON log line per request on stdout; `GET /health` and `GET /health/ready` for probes; `GET /metrics` (Prometheus format, operator token) for request counts, durations and domain error codes.
 
 Corrections (ADR 0012). A refund and a reversal are new transfers in the opposite direction; nothing already written is changed:

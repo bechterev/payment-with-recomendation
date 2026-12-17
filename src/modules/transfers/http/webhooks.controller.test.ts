@@ -3,6 +3,7 @@ import type { INestApplication, NestApplicationOptions } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { MetricsRegistry } from '../../../shared/observability/registry.js';
 import { signatureHeader } from '../psp-signature.js';
 import { InMemoryStore } from '../testing/in-memory.js';
 import { persistence, TEST_PSP_SECRET } from '../testing/test-module.js';
@@ -248,6 +249,45 @@ describe('POST /webhooks/psp: chargebacks', () => {
 
     expect([missing.status, extra.status]).toEqual([400, 400]);
     expect(store.balance('w1')).toBe(500n);
+  });
+  describe('what an operator can watch', () => {
+    const metrics = (): string => app.get(MetricsRegistry).render();
+
+    it('counts applied and repeated chargebacks apart', async () => {
+      await deliver(event());
+      await deliver(chargeback({ amount: { value: '100', currency: 'EUR' } }));
+      await deliver(chargeback({ amount: { value: '100', currency: 'EUR' } }));
+
+      expect(metrics()).toContain('chargebacks_total{outcome="applied"} 1');
+      expect(metrics()).toContain('chargebacks_total{outcome="duplicate"} 1');
+    });
+    it('does not count a chargeback that was refused', async () => {
+      await deliver(chargeback());
+
+      expect(metrics()).not.toContain('chargebacks_total{');
+    });
+    it('raises an alarm counter only when a chargeback leaves the wallet below zero', async () => {
+      await deliver(event());
+      await deliver(chargeback({ amount: { value: '100', currency: 'EUR' } }));
+      expect(metrics()).not.toContain('wallets_overdrawn_total{');
+
+      store.seed(
+        { id: 'wb', ownerId: 'bob', kind: 'wallet', currency: 'EUR', number: '999999999951' },
+        0n,
+      );
+      await http()
+        .post('/transfers')
+        .set('x-user-id', 'alice')
+        .set('idempotency-key', 'spend')
+        .send({
+          fromAccountId: 'w1',
+          toAccountNumber: '999999999951',
+          amount: { value: '400', currency: 'EUR' },
+        });
+      await deliver(chargeback({ id: 'cb_2', amount: { value: '400', currency: 'EUR' } }));
+
+      expect(metrics()).toContain('wallets_overdrawn_total 1');
+    });
   });
   it('refuses event ids that could collide with the chargeback key space', async () => {
     const payment = await deliver(event({ id: 'chargeback:cb_1' }));

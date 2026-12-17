@@ -47,11 +47,12 @@ export interface Tx {
      * Atomic conditional debit: a wallet is debited only if its balance covers the amount.
      * `allowOverdraft` lifts that condition (a chargeback takes the money whether or not it is still
      * there); it is for the provider taking money back, never for a user's own payment.
+     * `reserve` raises it: the balance must cover the amount PLUS the reserve (funds on hold).
      */
     debit(
       account: AccountRecord,
       amount: Money,
-      options?: { readonly allowOverdraft?: boolean },
+      options?: { readonly allowOverdraft?: boolean; readonly reserve?: bigint },
     ): Promise<boolean>;
     credit(account: AccountRecord, amount: Money): Promise<void>;
   };
@@ -69,6 +70,11 @@ export interface Tx {
      * Returns false (and changes nothing) if it is in any other state.
      */
     markReversed(id: string): Promise<boolean>;
+    /**
+     * Provider top-ups into this wallet that are newer than `since` (strictly), ordinary payments
+     * only: what a wallet received from the provider recently, with how much was already taken back.
+     */
+    recentTopUps(walletId: string, since: Date): Promise<readonly TransferRecord[]>;
   };
   readonly idempotency: {
     find(ownerId: string, key: string): Promise<IdempotencyRecord | undefined>;

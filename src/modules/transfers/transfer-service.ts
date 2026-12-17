@@ -8,7 +8,7 @@ import {
   DuplicateIdempotencyKeyError,
   IdempotencyConflictError,
 } from './errors.js';
-import type { TransferRecord, Tx, UnitOfWork } from './ports.js';
+import type { AccountRecord, TransferRecord, Tx, UnitOfWork } from './ports.js';
 
 export interface TransferCommand {
   /** Authenticated caller, injected by the server (never taken from user or model input). */
@@ -28,6 +28,11 @@ export interface TransferDeps {
   readonly uow: UnitOfWork;
   readonly clock: Clock;
   readonly newId: () => string;
+  /**
+   * How long money that arrived from the provider cannot be spent (milliseconds; missing or 0 = no
+   * hold). Limits what a chargeback can cost: see ADR 0017.
+   */
+  readonly holdMs?: number;
 }
 
 const hashRequest = (c: TransferCommand): string =>
@@ -87,8 +92,11 @@ export class TransferService {
     }
 
     const entries = buildTransferEntries(transferId, from.id, to.id, command.amount);
-    if (!(await tx.accounts.debit(from, command.amount))) {
-      throw new InsufficientFundsError('insufficient funds');
+    const onHold = await this.heldFunds(tx, from);
+    if (!(await tx.accounts.debit(from, command.amount, { reserve: onHold }))) {
+      throw new InsufficientFundsError(
+        onHold > 0n ? 'insufficient funds (recent top-ups are on hold)' : 'insufficient funds',
+      );
     }
     await tx.accounts.credit(to, command.amount);
     await tx.ledger.append(entries);
@@ -104,5 +112,18 @@ export class TransferService {
     };
     await tx.transfers.insert(transfer);
     return { transfer, replayed: false };
+  }
+
+  /**
+   * What the wallet received from the provider less than `holdMs` ago and the provider has not taken
+   * back. A payment must leave at least that much in the wallet. Reading it here and debiting in the
+   * same transaction is safe: a top-up arriving in between only raises the hold.
+   */
+  private async heldFunds(tx: Tx, from: AccountRecord): Promise<bigint> {
+    const holdMs = this.deps.holdMs ?? 0;
+    if (holdMs <= 0 || from.kind !== 'wallet') return 0n;
+    const since = new Date(this.deps.clock.now().getTime() - holdMs);
+    const recent = await tx.transfers.recentTopUps(from.id, since);
+    return recent.reduce((sum, t) => sum + t.amount.amount - (t.refundedMinor ?? 0n), 0n);
   }
 }

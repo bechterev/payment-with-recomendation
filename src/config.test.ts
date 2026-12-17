@@ -18,6 +18,7 @@ describe('loadConfig', () => {
       mongoDb: 'payment_ai',
       pspWebhookSecret: secret,
       auth: { secret: jwtSecret, issuer: 'payment-ai', audience: 'payment-ai' },
+      fundsHoldSeconds: 0,
       assistant: { model: undefined, options: {} },
     });
   });
@@ -50,6 +51,29 @@ describe('loadConfig', () => {
     );
   });
 
+  describe('funds hold', () => {
+    const base = {
+      MONGODB_URI: 'mongodb://h',
+      PSP_WEBHOOK_SECRET: secret,
+      AUTH_JWT_SECRET: jwtSecret,
+    };
+
+    it('is off unless configured, and an empty value counts as unset', () => {
+      expect(loadConfig(base).fundsHoldSeconds).toBe(0);
+      expect(loadConfig({ ...base, FUNDS_HOLD_SECONDS: '' }).fundsHoldSeconds).toBe(0);
+    });
+    it('reads the number of seconds, up to thirty days', () => {
+      expect(loadConfig({ ...base, FUNDS_HOLD_SECONDS: '86400' }).fundsHoldSeconds).toBe(86_400);
+      expect(loadConfig({ ...base, FUNDS_HOLD_SECONDS: '2592000' }).fundsHoldSeconds).toBe(
+        2_592_000,
+      );
+    });
+    it.each(['-1', '1.5', 'a day', '2592001'])('refuses %s', (value) => {
+      expect(() => loadConfig({ ...base, FUNDS_HOLD_SECONDS: value })).toThrow(
+        /FUNDS_HOLD_SECONDS/,
+      );
+    });
+  });
   it('requires a token secret of at least 32 characters', () => {
     const env = { MONGODB_URI: 'mongodb://h', PSP_WEBHOOK_SECRET: secret };
 

@@ -20,6 +20,8 @@ const envSchema = z.object({
   AUTH_JWT_SECRET: z.string().min(MIN_SECRET_LENGTH),
   AUTH_JWT_ISSUER: optional(z.string().min(1).max(128)),
   AUTH_JWT_AUDIENCE: optional(z.string().min(1).max(128)),
+  /** Seconds that money from a provider top-up cannot be spent (0 = no hold). At most 30 days. */
+  FUNDS_HOLD_SECONDS: optional(z.coerce.number().int().min(0).max(2_592_000)),
   ASSISTANT_PROVIDER: optional(z.enum(['disabled', 'openai-compatible', 'anthropic', 'http'])),
   ASSISTANT_MODEL: optional(z.string().min(1)),
   ASSISTANT_BASE_URL: optional(z.string().min(1)),
@@ -48,6 +50,8 @@ export interface AppConfig {
   readonly pspWebhookSecret: string;
   /** How bearer tokens are verified (HS256, see ADR 0011). */
   readonly auth: { readonly secret: string; readonly issuer: string; readonly audience: string };
+  /** How long money from a provider top-up cannot be spent, in seconds (0 = no hold, see ADR 0017). */
+  readonly fundsHoldSeconds: number;
   readonly assistant: {
     /** Undefined = the assistant is switched off and its routes do not exist. */
     readonly model: ModelConfig | undefined;
@@ -190,6 +194,7 @@ export const loadConfig = (env: Readonly<Record<string, string | undefined>>): A
       issuer: data.AUTH_JWT_ISSUER ?? 'payment-ai',
       audience: data.AUTH_JWT_AUDIENCE ?? 'payment-ai',
     },
+    fundsHoldSeconds: data.FUNDS_HOLD_SECONDS ?? 0,
     assistant: {
       model,
       options: {
