@@ -18,6 +18,8 @@ const envSchema = z.object({
   MONGODB_DB: z.string().min(1).default('payment_ai'),
   PSP_WEBHOOK_SECRET: z.string().min(16),
   AUTH_JWT_SECRET: z.string().min(MIN_SECRET_LENGTH),
+  /** Secrets that were current before a rotation, comma separated; tokens signed with them still work. */
+  AUTH_JWT_PREVIOUS_SECRETS: optional(z.string().min(1)),
   AUTH_JWT_ISSUER: optional(z.string().min(1).max(128)),
   AUTH_JWT_AUDIENCE: optional(z.string().min(1).max(128)),
   /** Seconds that money from a provider top-up cannot be spent (0 = no hold). At most 30 days. */
@@ -51,7 +53,13 @@ export interface AppConfig {
   readonly mongoDb: string;
   readonly pspWebhookSecret: string;
   /** How bearer tokens are verified (HS256, see ADR 0011). */
-  readonly auth: { readonly secret: string; readonly issuer: string; readonly audience: string };
+  readonly auth: {
+    readonly secret: string;
+    /** Secrets from before a rotation: tokens signed with them are still accepted (ADR 0020). */
+    readonly previousSecrets: readonly string[];
+    readonly issuer: string;
+    readonly audience: string;
+  };
   /** How long money from a provider top-up cannot be spent, in seconds (0 = no hold, see ADR 0017). */
   readonly fundsHoldSeconds: number;
   /** Money on hold that a wallet may spend anyway, in minor units (0 = none, see ADR 0019). */
@@ -175,6 +183,30 @@ const buildModel = (env: Env, problems: string[]): ModelConfig | undefined => {
   }
 };
 
+const MAX_PREVIOUS_SECRETS = 3;
+
+/** `AUTH_JWT_PREVIOUS_SECRETS`: a comma separated list; each as strong as the current secret. */
+const buildPreviousSecrets = (
+  data: z.output<typeof envSchema>,
+  problems: string[],
+): readonly string[] => {
+  if (data.AUTH_JWT_PREVIOUS_SECRETS === undefined) return [];
+  const list = data.AUTH_JWT_PREVIOUS_SECRETS.split(',').map((s) => s.trim());
+  const name = 'AUTH_JWT_PREVIOUS_SECRETS';
+  if (list.length > MAX_PREVIOUS_SECRETS) {
+    problems.push(`${name}: at most ${String(MAX_PREVIOUS_SECRETS)} secrets`);
+  }
+  if (list.some((s) => s.length < MIN_SECRET_LENGTH)) {
+    problems.push(
+      `${name}: every secret must have at least ${String(MIN_SECRET_LENGTH)} characters`,
+    );
+  }
+  if (list.includes(data.AUTH_JWT_SECRET)) {
+    problems.push(`${name}: must not contain the current AUTH_JWT_SECRET`);
+  }
+  return list;
+};
+
 /** Validates the environment once at startup; fails fast with a readable message. */
 export const loadConfig = (env: Readonly<Record<string, string | undefined>>): AppConfig => {
   const parsed = envSchema.safeParse(env);
@@ -187,6 +219,7 @@ export const loadConfig = (env: Readonly<Record<string, string | undefined>>): A
   const model = buildModel(data, problems);
   const limits = buildLimits(data);
   checkConsistency(data, limits, problems);
+  const previousSecrets = buildPreviousSecrets(data, problems);
   if (problems.length > 0) throw new Error(`Invalid environment: ${problems.join('; ')}`);
   return {
     port: data.PORT,
@@ -195,6 +228,7 @@ export const loadConfig = (env: Readonly<Record<string, string | undefined>>): A
     pspWebhookSecret: data.PSP_WEBHOOK_SECRET,
     auth: {
       secret: data.AUTH_JWT_SECRET,
+      previousSecrets,
       issuer: data.AUTH_JWT_ISSUER ?? 'payment-ai',
       audience: data.AUTH_JWT_AUDIENCE ?? 'payment-ai',
     },

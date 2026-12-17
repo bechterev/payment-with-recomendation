@@ -17,7 +17,12 @@ describe('loadConfig', () => {
       mongoUri: 'mongodb://localhost:27017',
       mongoDb: 'payment_ai',
       pspWebhookSecret: secret,
-      auth: { secret: jwtSecret, issuer: 'payment-ai', audience: 'payment-ai' },
+      auth: {
+        secret: jwtSecret,
+        previousSecrets: [],
+        issuer: 'payment-ai',
+        audience: 'payment-ai',
+      },
       fundsHoldSeconds: 0,
       fundsHoldAllowanceMinor: 0n,
       assistant: { model: undefined, options: {} },
@@ -50,6 +55,38 @@ describe('loadConfig', () => {
     expect(() => loadConfig({ MONGODB_URI: 'mongodb://h', PSP_WEBHOOK_SECRET: 'short' })).toThrow(
       /PSP_WEBHOOK_SECRET/,
     );
+  });
+
+  describe('key rotation', () => {
+    const base = {
+      MONGODB_URI: 'mongodb://h',
+      PSP_WEBHOOK_SECRET: secret,
+      AUTH_JWT_SECRET: jwtSecret,
+    };
+    const old1 = 'old-secret-one-0123456789-abcdefghijklmn';
+    const old2 = 'old-secret-two-0123456789-abcdefghijklmn';
+
+    it('has no previous secrets unless configured; an empty value counts as unset', () => {
+      expect(loadConfig(base).auth.previousSecrets).toEqual([]);
+      expect(loadConfig({ ...base, AUTH_JWT_PREVIOUS_SECRETS: '' }).auth.previousSecrets).toEqual(
+        [],
+      );
+    });
+    it('reads a comma separated list, trimming spaces', () => {
+      expect(
+        loadConfig({ ...base, AUTH_JWT_PREVIOUS_SECRETS: `${old1}, ${old2}` }).auth.previousSecrets,
+      ).toEqual([old1, old2]);
+    });
+    it.each([
+      ['a weak secret', 'short'],
+      ['an empty entry', `${old1},`],
+      ['too many secrets', `${old1},${old2},${old1}x,${old2}x`],
+      ['the current secret', jwtSecret],
+    ])('refuses %s', (_name, value) => {
+      expect(() => loadConfig({ ...base, AUTH_JWT_PREVIOUS_SECRETS: value })).toThrow(
+        /AUTH_JWT_PREVIOUS_SECRETS/,
+      );
+    });
   });
 
   describe('funds hold', () => {

@@ -2,6 +2,8 @@ import { Inject, Module, type DynamicModule, type OnApplicationShutdown } from '
 import type { MongoClient } from 'mongodb';
 import { systemClock } from '../../../shared/clock.js';
 import { READINESS_CHECK } from '../../../shared/observability/tokens.js';
+import { MongoRevocationStore } from '../../../shared/auth/mongo/revocation-store.js';
+import { REVOCATION_STORE } from '../../../shared/auth/revocation.js';
 import { RATE_LIMITER } from '../../../shared/rate-limit/tokens.js';
 import {
   ensureRateLimitIndexes,
@@ -64,6 +66,12 @@ export class MongoPersistenceModule implements OnApplicationShutdown {
             new MongoRateLimiter(client.db(options.dbName), systemClock),
         },
         {
+          provide: REVOCATION_STORE,
+          inject: [MONGO_CLIENT],
+          useFactory: (client: MongoClient): MongoRevocationStore =>
+            new MongoRevocationStore(client.db(options.dbName)),
+        },
+        {
           provide: READINESS_CHECK,
           inject: [MONGO_CLIENT],
           useFactory: (client: MongoClient): (() => Promise<boolean>) =>
@@ -95,6 +103,7 @@ export class MongoPersistenceModule implements OnApplicationShutdown {
         PROFILE_REPOSITORY,
         READINESS_CHECK,
         RATE_LIMITER,
+        REVOCATION_STORE,
         MONGO_CLIENT,
       ],
     };

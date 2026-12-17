@@ -14,8 +14,14 @@ const MAX_TOKEN_LENGTH = 4096;
 const USER_ID = /^[A-Za-z0-9._:-]{1,64}$/;
 const SEGMENT = /^[A-Za-z0-9_-]+$/;
 
+/** How far ahead of our clock a token's `iat` may be (clock drift between issuer and verifier). */
+const IAT_SKEW_SECONDS = 60;
+
 export interface JwtRules {
+  /** The key new tokens are signed with. */
   readonly secret: string;
+  /** Keys that were current before a rotation: tokens signed with them are still accepted. */
+  readonly previousSecrets?: readonly string[];
   readonly issuer: string;
   readonly audience: string;
   readonly now: Date;
@@ -70,6 +76,8 @@ const hasAudience = (aud: unknown, expected: string): boolean =>
 export interface Verified {
   readonly sub: string;
   readonly roles: readonly Role[];
+  /** When the token was issued, in seconds. A revocation of the user's tokens is compared to this. */
+  readonly iat: number;
 }
 
 export const verifyJwt = (token: string, rules: JwtRules): Verified | undefined => {
@@ -90,17 +98,25 @@ export const verifyJwt = (token: string, rules: JwtRules): Verified | undefined 
   if (head['typ'] !== undefined && head['typ'] !== 'JWT') return undefined;
 
   const given = Buffer.from(signature, 'base64url');
-  const expected = mac(`${header}.${payload}`, rules.secret);
-  if (given.length !== expected.length || !timingSafeEqual(given, expected)) return undefined;
+  const signed = `${header}.${payload}`;
+  // Every accepted key is tried (no early exit), so the time taken does not say which one matched.
+  const matches = [rules.secret, ...(rules.previousSecrets ?? [])].map((secret) => {
+    const expected = mac(signed, secret);
+    return given.length === expected.length && timingSafeEqual(given, expected);
+  });
+  if (!matches.includes(true)) return undefined;
 
   const claims = parseObject(payload);
   if (claims === undefined) return undefined;
   const nowSeconds = rules.now.getTime() / 1000;
-  const { exp, nbf, iss, aud, sub, roles } = claims;
+  const { exp, iat, nbf, iss, aud, sub, roles } = claims;
   if (typeof exp !== 'number' || !Number.isFinite(exp) || exp <= nowSeconds) return undefined;
+  if (typeof iat !== 'number' || !Number.isFinite(iat) || iat > nowSeconds + IAT_SKEW_SECONDS) {
+    return undefined;
+  }
   if (nbf !== undefined && (typeof nbf !== 'number' || !(nbf <= nowSeconds))) return undefined;
   if (iss !== rules.issuer || !hasAudience(aud, rules.audience)) return undefined;
   if (!isUserId(sub)) return undefined;
   if (roles !== undefined && !(Array.isArray(roles) && roles.every(isRole))) return undefined;
-  return { sub, roles: roles ?? [] };
+  return { sub, roles: roles ?? [], iat };
 };

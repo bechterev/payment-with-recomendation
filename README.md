@@ -80,6 +80,8 @@ curl -X POST localhost:3000/operator/reversal-requests/<request-id>/reject -H "$
 
 Authentication: every route except the PSP webhook needs `Authorization: Bearer <token>`, an HS256 token with `sub` (the user id), `iss`, `aud` and `exp`, checked against `AUTH_JWT_SECRET` (see ADR 0011). `npm run token -- alice [seconds] [operator]` prints one for development; the last argument adds the `operator` role. The old `x-user-id` header is gone.
 
+Sessions and keys (ADR 0020): `POST /auth/revoke` ends all of your tokens issued so far; an operator can do the same for a user with `POST /operator/users/<user-id>/revoke-tokens`. To rotate the signing secret, move the old `AUTH_JWT_SECRET` into `AUTH_JWT_PREVIOUS_SECRETS` (comma separated) and set a new one; remove the old one after the longest token lifetime. Tokens must carry `iat`.
+
 Environment: `npm run start` and `npm run dev` read a `.env` file in the project root if it exists (Node 22.9+; variables already set in the shell win over the file). Start from `.env.example`.
 
 ## Assistant (off by default)

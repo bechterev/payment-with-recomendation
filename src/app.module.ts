@@ -1,6 +1,7 @@
 import { Module, type DynamicModule } from '@nestjs/common';
 import type { AppConfig } from './config.js';
 import { AuthModule } from './shared/http/auth.module.js';
+import { RevocationModule } from './shared/http/revocation.module.js';
 import { ObservabilityModule } from './shared/observability/observability.module.js';
 import {
   AssistantModule,
@@ -19,7 +20,8 @@ export class AppModule {
     return {
       module: AppModule,
       imports: [
-        AuthModule.forRoot(config.auth),
+        AuthModule.forRoot(config.auth, { requireRevocation: true }),
+        RevocationModule,
         ObservabilityModule.forRoot(),
         MongoPersistenceModule.forRoot({ uri: config.mongoUri, dbName: config.mongoDb }),
         PspConfigModule.forRoot(

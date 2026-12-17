@@ -18,7 +18,9 @@ export interface Identity {
 }
 
 /** Turns a request into the authenticated identity, or undefined when it proves nothing. */
-export type Authenticator = (request: Request) => Identity | undefined;
+export type Authenticator = (
+  request: Request,
+) => Identity | undefined | Promise<Identity | undefined>;
 export const AUTHENTICATOR = Symbol('AUTHENTICATOR');
 
 interface AuthedRequest extends Request {
@@ -35,9 +37,10 @@ interface AuthedRequest extends Request {
 export class AuthGuard implements CanActivate {
   constructor(@Inject(AUTHENTICATOR) private readonly authenticate: Authenticator) {}
 
-  canActivate(context: ExecutionContext): boolean {
+  async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<AuthedRequest>();
-    const identity = this.authenticate(request);
+    // A failing check (for example the revocation store is down) is an error, never an open door.
+    const identity = await this.authenticate(request);
     if (identity === undefined) throw new UnauthorizedException();
     request.userId = identity.userId;
     request.roles = identity.roles;

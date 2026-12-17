@@ -24,12 +24,56 @@ const HEADER = { alg: 'HS256', typ: 'JWT' };
 
 describe('verifyJwt', () => {
   it('accepts a token signed by us and returns the subject', () => {
-    expect(verifyJwt(signJwt(claims, SECRET), rules)).toEqual({ sub: 'alice', roles: [] });
+    expect(verifyJwt(signJwt(claims, SECRET), rules)).toEqual({
+      sub: 'alice',
+      roles: [],
+      iat: nowS - 10,
+    });
   });
   it('accepts an audience given as a list that contains ours', () => {
     const token = signJwt({ ...claims, aud: ['other', 'payment-ai'] }, SECRET);
 
-    expect(verifyJwt(token, rules)).toEqual({ sub: 'alice', roles: [] });
+    expect(verifyJwt(token, rules)).toEqual({ sub: 'alice', roles: [], iat: nowS - 10 });
+  });
+
+  describe('key rotation', () => {
+    const OLD = 'previous-secret-0123456789-abcdefghijk';
+
+    it('accepts a token signed with a previous secret while it is still listed', () => {
+      const token = signJwt(claims, OLD);
+
+      expect(verifyJwt(token, rules)).toBeUndefined();
+      expect(verifyJwt(token, { ...rules, previousSecrets: [OLD] })).toMatchObject({
+        sub: 'alice',
+      });
+    });
+    it('accepts the current secret as before, and refuses a secret that is not listed', () => {
+      const rotated = { ...rules, previousSecrets: [OLD] };
+
+      expect(verifyJwt(signJwt(claims, SECRET), rotated)).toMatchObject({ sub: 'alice' });
+      expect(
+        verifyJwt(signJwt(claims, 'unlisted-secret-0123456789-abcdefghijk'), rotated),
+      ).toBeUndefined();
+    });
+  });
+
+  describe('issue time', () => {
+    it('requires iat: revocation depends on it', () => {
+      const noIat: Record<string, unknown> = { ...claims };
+      delete noIat['iat'];
+
+      expect(verifyJwt(forge(HEADER, noIat), rules)).toBeUndefined();
+    });
+    it.each(['now', null, Number.NaN, Infinity, {}])(
+      'rejects iat %j that is not a number',
+      (iat) => {
+        expect(verifyJwt(forge(HEADER, { ...claims, iat }), rules)).toBeUndefined();
+      },
+    );
+    it('rejects a token issued in the future, with a small allowance for clock drift', () => {
+      expect(verifyJwt(signJwt({ ...claims, iat: nowS + 60 }, SECRET), rules)).toBeDefined();
+      expect(verifyJwt(signJwt({ ...claims, iat: nowS + 61 }, SECRET), rules)).toBeUndefined();
+    });
   });
 
   describe('time', () => {
@@ -128,12 +172,16 @@ describe('verifyJwt', () => {
 
 describe('roles', () => {
   it('returns no roles for an ordinary token', () => {
-    expect(verifyJwt(signJwt(claims, SECRET), rules)).toEqual({ sub: 'alice', roles: [] });
+    expect(verifyJwt(signJwt(claims, SECRET), rules)).toEqual({
+      sub: 'alice',
+      roles: [],
+      iat: nowS - 10,
+    });
   });
   it('returns the operator role when the token carries it', () => {
     const token = signJwt({ ...claims, roles: ['operator'] }, SECRET);
 
-    expect(verifyJwt(token, rules)).toEqual({ sub: 'alice', roles: ['operator'] });
+    expect(verifyJwt(token, rules)).toEqual({ sub: 'alice', roles: ['operator'], iat: nowS - 10 });
   });
   it.each([
     ['an unknown role', ['admin']],
