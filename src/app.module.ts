@@ -28,6 +28,7 @@ export class AppModule {
           config.pspWebhookSecret,
           config.fundsHoldSeconds,
           config.fundsHoldAllowanceMinor,
+          config.kycPolicy,
         ),
         TransfersModule,
         // The assistant (and its routes) exists only when a model is configured.

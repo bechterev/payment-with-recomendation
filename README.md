@@ -80,7 +80,9 @@ curl -X POST localhost:3000/operator/reversal-requests/<request-id>/reject -H "$
 
 Authentication: every route except the PSP webhook needs `Authorization: Bearer <token>`, an HS256 token with `sub` (the user id), `iss`, `aud` and `exp`, checked against `AUTH_JWT_SECRET` (see ADR 0011). `npm run token -- alice [seconds] [operator]` prints one for development; the last argument adds the `operator` role. The old `x-user-id` header is gone.
 
-Sessions and keys (ADR 0020): `POST /auth/revoke` ends all of your tokens issued so far; an operator can do the same for a user with `POST /operator/users/<user-id>/revoke-tokens`. To rotate the signing secret, move the old `AUTH_JWT_SECRET` into `AUTH_JWT_PREVIOUS_SECRETS` (comma separated) and set a new one; remove the old one after the longest token lifetime. Tokens must carry `iat`.
+Verification (KYC, ADR 0023): every user starts at level `none`. An operator sets `basic` or `full` with `PUT /operator/users/<user-id>/kyc` and `{"level":"basic"}`; `GET /kyc` shows your level and limits. Limits per level come from `KYC_LIMITS` (JSON, minor units, optional); a payment over its sender's limit gets `422 kyc_limit_exceeded`.
+
+Sessions and keys (ADR 0020): `POST /auth/revoke` ends all of your tokens issued so far; an operator can do the same for a user with `POST /operator/users/<user-id>/revoke-tokens`. To rotate the signing secret, move the old `AUTH_JWT_SECRET` into `AUTH_JWT_PREVIOUS_SECRETS` (comma separated) and set a new one; remove the old one after the longest token lifetime. Tokens must carry `iat`. Instead of a shared secret the service can verify ES256 tokens against public keys listed in `AUTH_JWT_PUBLIC_KEYS` (ADR 0022); `npm run keygen` makes a development key pair, and `npm run token` then signs with `AUTH_JWT_DEV_PRIVATE_KEY`.
 
 Environment: `npm run start` and `npm run dev` read a `.env` file in the project root if it exists (Node 22.9+; variables already set in the shell win over the file). Start from `.env.example`.
 

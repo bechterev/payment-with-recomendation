@@ -13,6 +13,7 @@ import { collectionsOf, type Collections } from './collections.js';
 import { toReversalRequest, toTransferRecord } from './mappers.js';
 
 const DUPLICATE_KEY = 11000;
+const DAY_MS = 86_400_000;
 
 const txFor = (c: Collections, session: ClientSession): Tx => ({
   accounts: {
@@ -168,6 +169,38 @@ const txFor = (c: Collections, session: ClientSession): Tx => ({
         { session },
       );
       return result.matchedCount === 1;
+    },
+  },
+  kyc: {
+    level: async (userId) => (await c.kyc.findOne({ _id: userId }, { session }))?.level ?? 'none',
+    get: async (userId) => {
+      const d = await c.kyc.findOne({ _id: userId }, { session });
+      return d === null
+        ? undefined
+        : { userId: d._id, level: d.level, setBy: d.setBy, setAt: d.setAt };
+    },
+    set: async (record) => {
+      await c.kyc.replaceOne(
+        { _id: record.userId },
+        { level: record.level, setBy: record.setBy, setAt: record.setAt },
+        { upsert: true, session },
+      );
+    },
+    spend: async (userId, currency, day, amount, limit) => {
+      // Read and write in one snapshot transaction: two payments at once both read the same total,
+      // and the second to write meets a write conflict, is retried, and then sees the first one's.
+      const id = JSON.stringify([userId, currency, day]);
+      const used = (await c.kycUsage.findOne({ _id: id }, { session }))?.sent ?? 0n;
+      if (used + amount > limit) return false;
+      await c.kycUsage.updateOne(
+        { _id: id },
+        {
+          $inc: { sent: amount },
+          $setOnInsert: { expiresAt: new Date((day + 3) * DAY_MS) },
+        },
+        { upsert: true, session },
+      );
+      return true;
     },
   },
   idempotency: {

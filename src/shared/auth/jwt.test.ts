@@ -1,6 +1,6 @@
-import { createHmac } from 'node:crypto';
+import { createHmac, generateKeyPairSync, sign, type KeyObject } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { signJwt, verifyJwt, type JwtRules } from './jwt.js';
+import { signJwt, signJwtEs256, verifyJwt, type JwtRules } from './jwt.js';
 
 const SECRET = 'unit-test-secret-0123456789-abcdefghij';
 const NOW = new Date(1_800_000_000_000);
@@ -208,5 +208,105 @@ describe('signJwt', () => {
   });
   it('refuses a secret that is too short', () => {
     expect(() => signJwt(claims, 'short')).toThrow();
+  });
+});
+
+describe('asymmetric tokens (ES256)', () => {
+  const pair = (): { privateKey: KeyObject; publicKey: KeyObject } =>
+    generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+  const a = pair();
+  const b = pair();
+  const keys = [{ kid: 'k1', key: a.publicKey }];
+  const esRules: JwtRules = { ...rules, publicKeys: keys };
+  const noSecret: JwtRules = {
+    issuer: 'payment-ai',
+    audience: 'payment-ai',
+    now: NOW,
+    publicKeys: keys,
+  };
+
+  it('accepts a token signed with the private key that matches a listed public key', () => {
+    const token = signJwtEs256(claims, a.privateKey, 'k1');
+
+    expect(verifyJwt(token, esRules)).toEqual({ sub: 'alice', roles: [], iat: nowS - 10 });
+  });
+  it('works with no shared secret at all: the service can only verify', () => {
+    expect(verifyJwt(signJwtEs256(claims, a.privateKey, 'k1'), noSecret)).toMatchObject({
+      sub: 'alice',
+    });
+    expect(verifyJwt(signJwt(claims, SECRET), noSecret)).toBeUndefined();
+  });
+  it('refuses an HS256 token made with an empty key when no secret is configured', () => {
+    expect(verifyJwt(forge(HEADER, claims, ''), noSecret)).toBeUndefined();
+    expect(
+      verifyJwt(forge(HEADER, claims, ''), { ...noSecret, previousSecrets: [] }),
+    ).toBeUndefined();
+  });
+  it('refuses a token signed by another private key, or under an unknown or missing kid', () => {
+    expect(verifyJwt(signJwtEs256(claims, b.privateKey, 'k1'), esRules)).toBeUndefined();
+    expect(verifyJwt(signJwtEs256(claims, a.privateKey, 'other'), esRules)).toBeUndefined();
+    const noKid = forge({ alg: 'ES256', typ: 'JWT' }, claims, SECRET);
+    expect(verifyJwt(noKid, esRules)).toBeUndefined();
+  });
+  it('selects the key by kid, so two keys can be valid during a rotation', () => {
+    const both: JwtRules = {
+      ...noSecret,
+      publicKeys: [
+        { kid: 'k1', key: a.publicKey },
+        { kid: 'k2', key: b.publicKey },
+      ],
+    };
+
+    expect(verifyJwt(signJwtEs256(claims, a.privateKey, 'k1'), both)).toBeDefined();
+    expect(verifyJwt(signJwtEs256(claims, b.privateKey, 'k2'), both)).toBeDefined();
+    expect(verifyJwt(signJwtEs256(claims, b.privateKey, 'k1'), both)).toBeUndefined();
+  });
+  it('is not fooled by the public key used as a shared secret (algorithm confusion)', () => {
+    const der = a.publicKey.export({ type: 'spki', format: 'der' });
+    const body = `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64(claims)}`;
+    const forged = `${body}.${createHmac('sha256', der).update(body).digest('base64url')}`;
+    const forgedEs = `${b64({ alg: 'ES256', typ: 'JWT', kid: 'k1' })}.${b64(claims)}`;
+
+    expect(verifyJwt(forged, esRules)).toBeUndefined();
+    expect(verifyJwt(forged, noSecret)).toBeUndefined();
+    // An ES256 header with an HMAC "signature" (32 bytes, not a valid 64-byte signature).
+    const hmac = createHmac('sha256', der).update(forgedEs).digest('base64url');
+    expect(verifyJwt(`${forgedEs}.${hmac}`, esRules)).toBeUndefined();
+  });
+  it('refuses a signature in the wrong format or a changed payload', () => {
+    const token = signJwtEs256(claims, a.privateKey, 'k1');
+    const [h, , sig] = token.split('.');
+
+    expect(
+      verifyJwt(`${String(h)}.${b64({ ...claims, sub: 'mallory' })}.${String(sig)}`, esRules),
+    ).toBeUndefined();
+    expect(
+      verifyJwt(`${String(h)}.${b64(claims)}.${Buffer.alloc(64).toString('base64url')}`, esRules),
+    ).toBeUndefined();
+    expect(
+      verifyJwt(
+        `${String(h)}.${b64(claims)}.${Buffer.alloc(70, 1).toString('base64url')}`,
+        esRules,
+      ),
+    ).toBeUndefined();
+  });
+  it('applies the same claim checks as for HS256', () => {
+    expect(
+      verifyJwt(signJwtEs256({ ...claims, exp: nowS - 1 }, a.privateKey, 'k1'), esRules),
+    ).toBeUndefined();
+    expect(
+      verifyJwt(signJwtEs256({ ...claims, iss: 'x' }, a.privateKey, 'k1'), esRules),
+    ).toBeUndefined();
+    // A token a hostile issuer signed by hand for an internal actor.
+    const body = `${b64({ alg: 'ES256', typ: 'JWT', kid: 'k1' })}.${b64({ ...claims, sub: 'system:psp' })}`;
+    const signature = sign('sha256', Buffer.from(body), {
+      key: a.privateKey,
+      dsaEncoding: 'ieee-p1363',
+    });
+    expect(verifyJwt(`${body}.${signature.toString('base64url')}`, esRules)).toBeUndefined();
+  });
+  it('refuses to sign for a subject or role it would never accept', () => {
+    expect(() => signJwtEs256({ ...claims, sub: 'system:psp' }, a.privateKey, 'k1')).toThrow();
+    expect(() => signJwtEs256(claims, a.privateKey, 'bad kid!')).toThrow();
   });
 });

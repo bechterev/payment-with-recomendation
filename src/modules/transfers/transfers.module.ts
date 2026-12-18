@@ -13,12 +13,20 @@ import { WebhooksController } from './http/webhooks.controller.js';
 import { AccountService } from './account-service.js';
 import { AccountsController } from './http/accounts.controller.js';
 import { HistoryService } from './history-service.js';
-import type { AccountRepository, TransferHistoryRepository, UnitOfWork } from './ports.js';
+import { KycController } from './http/kyc.controller.js';
+import { KycService } from './kyc.js';
+import type {
+  AccountRepository,
+  KycPolicy,
+  TransferHistoryRepository,
+  UnitOfWork,
+} from './ports.js';
 import {
   ACCOUNT_REPOSITORY,
   CLOCK,
   FUNDS_HOLD_ALLOWANCE,
   FUNDS_HOLD_MS,
+  KYC_POLICY,
   TRANSFER_HISTORY,
   UNIT_OF_WORK,
 } from './tokens.js';
@@ -33,6 +41,7 @@ import { TransferService } from './transfer-service.js';
     RefundsController,
     OperatorController,
     ProfileController,
+    KycController,
     AccountsController,
     HistoryController,
     WebhooksController,
@@ -44,11 +53,13 @@ import { TransferService } from './transfer-service.js';
         UNIT_OF_WORK,
         { token: FUNDS_HOLD_MS, optional: true },
         { token: FUNDS_HOLD_ALLOWANCE, optional: true },
+        { token: KYC_POLICY, optional: true },
       ],
       useFactory: (
         uow: UnitOfWork,
         holdMs: number | undefined,
         holdAllowance: bigint | undefined,
+        kyc: KycPolicy | undefined,
       ): TransferService =>
         new TransferService({
           uow,
@@ -56,6 +67,7 @@ import { TransferService } from './transfer-service.js';
           newId: () => randomUUID(),
           ...(holdMs === undefined ? {} : { holdMs }),
           ...(holdAllowance === undefined ? {} : { holdAllowance }),
+          ...(kyc === undefined ? {} : { kyc }),
         }),
     },
     {
@@ -69,6 +81,12 @@ import { TransferService } from './transfer-service.js';
       inject: [UNIT_OF_WORK],
       useFactory: (uow: UnitOfWork): ChargebackService =>
         new ChargebackService({ uow, clock: systemClock, newId: () => randomUUID() }),
+    },
+    {
+      provide: KycService,
+      inject: [UNIT_OF_WORK, { token: KYC_POLICY, optional: true }],
+      useFactory: (uow: UnitOfWork, policy: KycPolicy | undefined): KycService =>
+        new KycService({ uow, clock: systemClock, ...(policy === undefined ? {} : { policy }) }),
     },
     {
       provide: ReversalRequestService,

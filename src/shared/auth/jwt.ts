@@ -1,12 +1,12 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHmac, sign, timingSafeEqual, verify, type KeyObject } from 'node:crypto';
 
 /**
- * Minimal HS256 JSON Web Token: sign and verify, nothing else.
- * Only what this service needs is accepted, and everything else is refused:
- * a fixed algorithm (no `alg` negotiation, so no "none" and no key confusion), a mandatory expiry,
- * a mandatory issuer and audience, and a subject that is a plain user id.
- * For a production identity provider, prefer a maintained library (for example `jose`) and keys
- * that can be rotated; see ADR 0011.
+ * Minimal JSON Web Token: sign and verify, nothing else. Two algorithms, each tied to its own kind of
+ * key, so the header never chooses how a key is used (no "none", no key confusion):
+ *  - HS256 with shared secrets (ADR 0011, 0020);
+ *  - ES256 (ECDSA P-256) with public keys found by `kid`: the service can only verify (ADR 0022).
+ * A mandatory expiry and issue time, a mandatory issuer and audience, and a subject that is a plain
+ * user id are required of both.
  */
 
 export const MIN_SECRET_LENGTH = 32;
@@ -17,11 +17,23 @@ const SEGMENT = /^[A-Za-z0-9_-]+$/;
 /** How far ahead of our clock a token's `iat` may be (clock drift between issuer and verifier). */
 const IAT_SKEW_SECONDS = 60;
 
+export interface PublicKey {
+  readonly kid: string;
+  /** An EC key on the P-256 curve (checked when the configuration is read). */
+  readonly key: KeyObject;
+}
+
+const KID = /^[A-Za-z0-9._-]{1,32}$/;
+export const isKid = (value: unknown): value is string =>
+  typeof value === 'string' && KID.test(value);
+
 export interface JwtRules {
-  /** The key new tokens are signed with. */
-  readonly secret: string;
+  /** Shared secret for HS256 (ADR 0011). Without it no HS256 token is accepted. */
+  readonly secret?: string;
   /** Keys that were current before a rotation: tokens signed with them are still accepted. */
   readonly previousSecrets?: readonly string[];
+  /** ES256 public keys by `kid`. The matching private keys never reach this service. */
+  readonly publicKeys?: readonly PublicKey[];
   readonly issuer: string;
   readonly audience: string;
   readonly now: Date;
@@ -69,8 +81,59 @@ export const signJwt = (claims: JwtClaims, secret: string): string => {
   return `${body}.${mac(body, secret).toString('base64url')}`;
 };
 
+/**
+ * Signs with an ECDSA P-256 private key (ES256). The service itself never holds a private key; this
+ * is for the development token script and for tests.
+ */
+export const signJwtEs256 = (claims: JwtClaims, privateKey: KeyObject, kid: string): string => {
+  if (!isKid(kid)) throw new Error('JWT kid is not valid');
+  if (!isUserId(claims.sub)) throw new Error('JWT subject is not a valid user id');
+  if (!(claims.roles ?? []).every(isRole)) throw new Error('JWT carries an unknown role');
+  const body = `${encode({ alg: 'ES256', typ: 'JWT', kid })}.${encode(claims)}`;
+  const signature = sign('sha256', Buffer.from(body), {
+    key: privateKey,
+    dsaEncoding: 'ieee-p1363',
+  });
+  return `${body}.${signature.toString('base64url')}`;
+};
+
 const hasAudience = (aud: unknown, expected: string): boolean =>
   aud === expected || (Array.isArray(aud) && aud.includes(expected));
+
+const verifiedByHmac = (signed: string, given: Buffer, rules: JwtRules): boolean => {
+  // Every accepted key is tried (no early exit), so the time taken does not say which one matched.
+  const secrets = [
+    ...(rules.secret === undefined ? [] : [rules.secret]),
+    ...(rules.previousSecrets ?? []),
+  ];
+  const matches = secrets.map((secret) => {
+    const expected = mac(signed, secret);
+    return given.length === expected.length && timingSafeEqual(given, expected);
+  });
+  return matches.includes(true);
+};
+
+/** The key comes from the configured list by `kid`; the token never brings its own key. */
+const verifiedByPublicKey = (
+  signed: string,
+  given: Buffer,
+  kid: unknown,
+  rules: JwtRules,
+): boolean => {
+  if (!isKid(kid)) return false;
+  const found = rules.publicKeys?.find((k) => k.kid === kid);
+  if (found === undefined) return false;
+  try {
+    return verify(
+      'sha256',
+      Buffer.from(signed),
+      { key: found.key, dsaEncoding: 'ieee-p1363' },
+      given,
+    );
+  } catch {
+    return false;
+  }
+};
 
 /** Returns the authenticated user id, or undefined for ANY problem. Never throws. */
 export interface Verified {
@@ -94,17 +157,18 @@ export const verifyJwt = (token: string, rules: JwtRules): Verified | undefined 
   if (![header, payload, signature].every((p) => SEGMENT.test(p))) return undefined;
 
   const head = parseObject(header);
-  if (head?.['alg'] !== 'HS256') return undefined;
+  if (head === undefined) return undefined;
   if (head['typ'] !== undefined && head['typ'] !== 'JWT') return undefined;
 
   const given = Buffer.from(signature, 'base64url');
   const signed = `${header}.${payload}`;
-  // Every accepted key is tried (no early exit), so the time taken does not say which one matched.
-  const matches = [rules.secret, ...(rules.previousSecrets ?? [])].map((secret) => {
-    const expected = mac(signed, secret);
-    return given.length === expected.length && timingSafeEqual(given, expected);
-  });
-  if (!matches.includes(true)) return undefined;
+  const genuine =
+    head['alg'] === 'HS256'
+      ? verifiedByHmac(signed, given, rules)
+      : head['alg'] === 'ES256'
+        ? verifiedByPublicKey(signed, given, head['kid'], rules)
+        : false;
+  if (!genuine) return undefined;
 
   const claims = parseObject(payload);
   if (claims === undefined) return undefined;

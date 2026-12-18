@@ -1,5 +1,7 @@
 import { z } from 'zod';
-import { MIN_SECRET_LENGTH } from './shared/auth/jwt.js';
+import { MIN_SECRET_LENGTH, type PublicKey } from './shared/auth/jwt.js';
+import { parsePublicKeys } from './shared/auth/keys.js';
+import { parseKycPolicy, type KycPolicy } from './modules/transfers/index.js';
 import {
   DEFAULT_ASSISTANT_OPTIONS,
   DEFAULT_LIMITS,
@@ -17,7 +19,10 @@ const envSchema = z.object({
   MONGODB_URI: z.string().min(1),
   MONGODB_DB: z.string().min(1).default('payment_ai'),
   PSP_WEBHOOK_SECRET: z.string().min(16),
-  AUTH_JWT_SECRET: z.string().min(MIN_SECRET_LENGTH),
+  /** HS256 shared secret (ADR 0011). Optional when AUTH_JWT_PUBLIC_KEYS is set. */
+  AUTH_JWT_SECRET: optional(z.string().min(MIN_SECRET_LENGTH)),
+  /** ES256 public keys, `kid:base64(SPKI DER)` comma separated (ADR 0022). */
+  AUTH_JWT_PUBLIC_KEYS: optional(z.string().min(1)),
   /** Secrets that were current before a rotation, comma separated; tokens signed with them still work. */
   AUTH_JWT_PREVIOUS_SECRETS: optional(z.string().min(1)),
   AUTH_JWT_ISSUER: optional(z.string().min(1).max(128)),
@@ -26,6 +31,8 @@ const envSchema = z.object({
   FUNDS_HOLD_SECONDS: optional(z.coerce.number().int().min(0).max(2_592_000)),
   /** Minor units of money on hold that may be spent anyway, per wallet (0 = none), ADR 0019. */
   FUNDS_HOLD_ALLOWANCE_MINOR: optional(z.string().regex(/^\d{1,18}$/)),
+  /** Limits per KYC level as JSON (see ADR 0023). Without it nobody is limited. */
+  KYC_LIMITS: optional(z.string().min(1)),
   ASSISTANT_PROVIDER: optional(z.enum(['disabled', 'openai-compatible', 'anthropic', 'http'])),
   ASSISTANT_MODEL: optional(z.string().min(1)),
   ASSISTANT_BASE_URL: optional(z.string().min(1)),
@@ -54,7 +61,10 @@ export interface AppConfig {
   readonly pspWebhookSecret: string;
   /** How bearer tokens are verified (HS256, see ADR 0011). */
   readonly auth: {
-    readonly secret: string;
+    /** HS256 shared secret; missing when the service only verifies ES256 tokens. */
+    readonly secret?: string;
+    /** ES256 public keys by kid (ADR 0022). */
+    readonly publicKeys: readonly PublicKey[];
     /** Secrets from before a rotation: tokens signed with them are still accepted (ADR 0020). */
     readonly previousSecrets: readonly string[];
     readonly issuer: string;
@@ -64,6 +74,8 @@ export interface AppConfig {
   readonly fundsHoldSeconds: number;
   /** Money on hold that a wallet may spend anyway, in minor units (0 = none, see ADR 0019). */
   readonly fundsHoldAllowanceMinor: bigint;
+  /** What each verification level may send; missing when KYC limits are not configured (ADR 0023). */
+  readonly kycPolicy?: KycPolicy;
   readonly assistant: {
     /** Undefined = the assistant is switched off and its routes do not exist. */
     readonly model: ModelConfig | undefined;
@@ -183,6 +195,33 @@ const buildModel = (env: Env, problems: string[]): ModelConfig | undefined => {
   }
 };
 
+const buildPublicKeys = (
+  data: z.output<typeof envSchema>,
+  problems: string[],
+): readonly PublicKey[] => {
+  if (data.AUTH_JWT_SECRET === undefined && data.AUTH_JWT_PUBLIC_KEYS === undefined) {
+    problems.push(
+      'AUTH_JWT_SECRET: required unless AUTH_JWT_PUBLIC_KEYS is set (one way to check tokens)',
+    );
+  }
+  return data.AUTH_JWT_PUBLIC_KEYS === undefined
+    ? []
+    : parsePublicKeys(data.AUTH_JWT_PUBLIC_KEYS, problems);
+};
+
+const buildKycPolicy = (
+  data: z.output<typeof envSchema>,
+  problems: string[],
+): KycPolicy | undefined => {
+  if (data.KYC_LIMITS === undefined) return undefined;
+  const parsed = parseKycPolicy(data.KYC_LIMITS);
+  if ('error' in parsed) {
+    problems.push(parsed.error);
+    return undefined;
+  }
+  return parsed.policy;
+};
+
 const MAX_PREVIOUS_SECRETS = 3;
 
 /** `AUTH_JWT_PREVIOUS_SECRETS`: a comma separated list; each as strong as the current secret. */
@@ -201,7 +240,9 @@ const buildPreviousSecrets = (
       `${name}: every secret must have at least ${String(MIN_SECRET_LENGTH)} characters`,
     );
   }
-  if (list.includes(data.AUTH_JWT_SECRET)) {
+  if (data.AUTH_JWT_SECRET === undefined) {
+    problems.push(`${name}: needs AUTH_JWT_SECRET (they are the secrets it replaced)`);
+  } else if (list.includes(data.AUTH_JWT_SECRET)) {
     problems.push(`${name}: must not contain the current AUTH_JWT_SECRET`);
   }
   return list;
@@ -220,6 +261,8 @@ export const loadConfig = (env: Readonly<Record<string, string | undefined>>): A
   const limits = buildLimits(data);
   checkConsistency(data, limits, problems);
   const previousSecrets = buildPreviousSecrets(data, problems);
+  const publicKeys = buildPublicKeys(data, problems);
+  const kycPolicy = buildKycPolicy(data, problems);
   if (problems.length > 0) throw new Error(`Invalid environment: ${problems.join('; ')}`);
   return {
     port: data.PORT,
@@ -227,13 +270,15 @@ export const loadConfig = (env: Readonly<Record<string, string | undefined>>): A
     mongoDb: data.MONGODB_DB,
     pspWebhookSecret: data.PSP_WEBHOOK_SECRET,
     auth: {
-      secret: data.AUTH_JWT_SECRET,
+      ...(data.AUTH_JWT_SECRET === undefined ? {} : { secret: data.AUTH_JWT_SECRET }),
+      publicKeys,
       previousSecrets,
       issuer: data.AUTH_JWT_ISSUER ?? 'payment-ai',
       audience: data.AUTH_JWT_AUDIENCE ?? 'payment-ai',
     },
     fundsHoldSeconds: data.FUNDS_HOLD_SECONDS ?? 0,
     fundsHoldAllowanceMinor: BigInt(data.FUNDS_HOLD_ALLOWANCE_MINOR ?? '0'),
+    ...(kycPolicy === undefined ? {} : { kycPolicy }),
     assistant: {
       model,
       options: {

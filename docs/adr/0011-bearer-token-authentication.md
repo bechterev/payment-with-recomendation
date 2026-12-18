@@ -17,7 +17,7 @@ Until now anyone could act as any user by sending `x-user-id: alice`. Every owne
 
 ## Consequences and limits
 
-- A shared secret means anyone who can verify can also mint. That is acceptable while one service both issues and checks tokens; with a separate identity provider switch to asymmetric keys (RS256 or ES256) and a maintained library such as `jose`, with key rotation (`kid`). Rotation of the shared secret and revocation are in ADR 0020. The small verifier here is deliberately strict but is not a general JWT library.
+- A shared secret means anyone who can verify can also mint. That is acceptable while one service both issues and checks tokens; with a separate identity provider switch to asymmetric keys (RS256 or ES256) and a maintained library such as `jose`, with key rotation (`kid`). Rotation of the shared secret and revocation are in ADR 0020; asymmetric keys are in ADR 0022. The small verifier here is deliberately strict but is not a general JWT library.
 - No refresh. Revocation (logout) came with ADR 0020; keep lifetimes short anyway.
 - Existing deployments must set `AUTH_JWT_SECRET` before upgrading; `.env.example` should list it.
 - Rate limiting of failed attempts and audit logging of refusals are not done.

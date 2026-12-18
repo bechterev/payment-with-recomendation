@@ -23,6 +23,7 @@ export const ensureIndexes = async (db: Db): Promise<void> => {
   await c.transfers.createIndex({ ownerId: 1, createdAt: -1 });
   await c.reversalRequests.createIndex({ transferId: 1, status: 1 });
   await c.reversalRequests.createIndex({ status: 1, createdAt: -1 });
+  await c.kycUsage.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }, undefined);
   // History is read per account on either side of a transfer, newest first.
   await c.transfers.createIndex({ fromAccountId: 1, createdAt: -1, _id: -1 });
   await c.transfers.createIndex({ toAccountId: 1, createdAt: -1, _id: -1 });

@@ -11,4 +11,5 @@ export const RATE_RULES = {
   refund: { name: 'refund', limit: 30, windowSeconds: 60 },
   reversal: { name: 'reversal', limit: 30, windowSeconds: 60 },
   profile: { name: 'profile', limit: 10, windowSeconds: 60 },
+  kyc: { name: 'kyc', limit: 30, windowSeconds: 60 },
 } as const satisfies Record<string, RateRule>;

@@ -19,6 +19,7 @@ export {
   UNIT_OF_WORK,
 } from './tokens.js';
 export { maskName, parseDisplayName } from './profile.js';
+export { KycService, parseKycPolicy } from './kyc.js';
 export { TransfersModule } from './transfers.module.js';
 export { MongoPersistenceModule } from './mongo/persistence.module.js';
 export { PspConfigModule } from './psp-config.module.js';
@@ -29,6 +30,9 @@ export type {
   AccountRepository,
   AccountView,
   HistoryCursor,
+  KycLevel,
+  KycPolicy,
+  KycRule,
   ProfileRepository,
   TransferHistoryRepository,
 } from './ports.js';

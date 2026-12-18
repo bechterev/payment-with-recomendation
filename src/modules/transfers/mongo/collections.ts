@@ -1,7 +1,7 @@
 import type { Collection, Db } from 'mongodb';
 import type { Currency } from '../../../shared/money.js';
 import type { AccountKind, Direction, TransferStatus } from '../../ledger/index.js';
-import type { ReversalRequestStatus, TransferKind } from '../ports.js';
+import type { KycLevel, ReversalRequestStatus, TransferKind } from '../ports.js';
 
 export interface AccountDoc {
   _id: string;
@@ -61,6 +61,21 @@ export interface IdempotencyDoc {
   transferId: string;
 }
 
+export interface KycDoc {
+  /** The user id. */
+  _id: string;
+  level: KycLevel;
+  setBy: string;
+  setAt: Date;
+}
+/** What a user sent on one UTC day in one currency; MongoDB deletes it two days after the day ends. */
+export interface KycUsageDoc {
+  /** JSON of [userId, currency, day]. */
+  _id: string;
+  sent: bigint;
+  expiresAt: Date;
+}
+
 export interface Collections {
   readonly accounts: Collection<AccountDoc>;
   readonly ledgerEntries: Collection<LedgerEntryDoc>;
@@ -68,6 +83,8 @@ export interface Collections {
   readonly idempotency: Collection<IdempotencyDoc>;
   readonly profiles: Collection<ProfileDoc>;
   readonly reversalRequests: Collection<ReversalRequestDoc>;
+  readonly kyc: Collection<KycDoc>;
+  readonly kycUsage: Collection<KycUsageDoc>;
 }
 
 export const collectionsOf = (db: Db): Collections => ({
@@ -77,4 +94,6 @@ export const collectionsOf = (db: Db): Collections => ({
   idempotency: db.collection<IdempotencyDoc>('idempotency_keys'),
   profiles: db.collection<ProfileDoc>('profiles'),
   reversalRequests: db.collection<ReversalRequestDoc>('reversal_requests'),
+  kyc: db.collection<KycDoc>('kyc_levels'),
+  kycUsage: db.collection<KycUsageDoc>('kyc_usage'),
 });

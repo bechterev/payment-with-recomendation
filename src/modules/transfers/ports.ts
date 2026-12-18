@@ -32,6 +32,24 @@ export interface TransferRecord {
   readonly createdAt: Date;
 }
 
+/** How far a user was verified (KYC). Everyone starts at `none`. */
+export type KycLevel = 'none' | 'basic' | 'full';
+
+/** What a level may send, in minor units of the payment's currency. A missing limit means none. */
+export interface KycRule {
+  readonly perTransferMinor?: bigint;
+  readonly dailySendMinor?: bigint;
+}
+/** Every level has a rule, so that a forgotten level cannot mean "unlimited" by accident. */
+export type KycPolicy = Readonly<Record<KycLevel, KycRule>>;
+
+export interface KycRecord {
+  readonly userId: string;
+  readonly level: KycLevel;
+  readonly setBy: string;
+  readonly setAt: Date;
+}
+
 export type ReversalRequestStatus = 'pending' | 'approved' | 'rejected';
 
 /**
@@ -116,6 +134,23 @@ export interface Tx {
     ): Promise<readonly ReversalRequest[]>;
     /** Atomically decides a request that is still pending. Returns false (changing nothing) otherwise. */
     decide(id: string, decision: ReversalDecision): Promise<boolean>;
+  };
+  readonly kyc: {
+    /** `none` for a user nobody has verified. */
+    level(userId: string): Promise<KycLevel>;
+    get(userId: string): Promise<KycRecord | undefined>;
+    set(record: KycRecord): Promise<void>;
+    /**
+     * Adds `amount` to what this user sent in this currency on this UTC day, only if the total stays
+     * within `limit`. One atomic step, so two payments at once cannot both pass. False changes nothing.
+     */
+    spend(
+      userId: string,
+      currency: Currency,
+      day: number,
+      amount: bigint,
+      limit: bigint,
+    ): Promise<boolean>;
   };
   readonly idempotency: {
     find(ownerId: string, key: string): Promise<IdempotencyRecord | undefined>;

@@ -21,6 +21,7 @@
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "eval": "tsx --env-file-if-exists=.env src/eval.ts",
     "token": "tsx --env-file-if-exists=.env src/token.ts",
+    "keygen": "tsx src/keygen.ts",
     "start": "node --env-file-if-exists=.env dist/server.js"
   },
   "devDependencies": {

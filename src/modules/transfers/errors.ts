@@ -14,6 +14,19 @@ export class NotRefundableError extends Error {
     super('this transfer cannot be refunded');
   }
 }
+/** A payment above what the sender's verification level allows. The message says which limit, not its size. */
+export class KycLimitError extends Error {
+  constructor(
+    readonly level: string,
+    readonly limit: 'per_transfer' | 'daily',
+  ) {
+    super(
+      limit === 'per_transfer'
+        ? `this payment is above the limit per payment for verification level "${level}"`
+        : `this payment would pass the limit per day for verification level "${level}"`,
+    );
+  }
+}
 export class ReversalRequestNotFoundError extends Error {
   constructor() {
     super('reversal request not found');

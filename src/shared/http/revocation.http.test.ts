@@ -10,7 +10,8 @@ import {
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { signJwt } from '../auth/jwt.js';
+import { generateKeyPairSync } from 'node:crypto';
+import { signJwt, signJwtEs256, type PublicKey } from '../auth/jwt.js';
 import {
   InMemoryRevocationStore,
   REVOCATION_STORE,
@@ -77,7 +78,7 @@ const whoami = (token: string): request.Test => http().get('/whoami').set('Autho
 
 const start = async (
   revocations: RevocationStore,
-  over: { previousSecrets?: readonly string[] } = {},
+  over: { previousSecrets?: readonly string[]; publicKeys?: readonly PublicKey[] } = {},
 ): Promise<void> => {
   const ref = await Test.createTestingModule({
     imports: [
@@ -200,5 +201,25 @@ describe('key rotation', () => {
     await http().post('/auth/revoke').set('Authorization', bearer('alice')).expect(204);
 
     await whoami(bearer('alice', 0, [], OLD_SECRET)).expect(401);
+  });
+});
+
+describe('asymmetric tokens', () => {
+  const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+  const es256 = (sub: string, offset = 0): string =>
+    `Bearer ${signJwtEs256({ sub, iss: 'payment-ai', aud: 'payment-ai', iat: NOW_S + offset, exp: NOW_S + 300 }, privateKey, 'k1')}`;
+
+  beforeEach(async () => {
+    await app.close();
+    await start(new InMemoryRevocationStore(), { publicKeys: [{ kid: 'k1', key: publicKey }] });
+  });
+
+  it('signs a user in, and can be revoked like any other token', async () => {
+    await whoami(es256('alice')).expect(200);
+
+    await http().post('/auth/revoke').set('Authorization', es256('alice')).expect(204);
+
+    await whoami(es256('alice')).expect(401);
+    await whoami(es256('alice', 5)).expect(200);
   });
 });

@@ -8,7 +8,8 @@ import {
   DuplicateIdempotencyKeyError,
   IdempotencyConflictError,
 } from './errors.js';
-import type { AccountRecord, TransferRecord, Tx, UnitOfWork } from './ports.js';
+import { enforceKyc } from './kyc.js';
+import type { AccountRecord, KycPolicy, TransferRecord, Tx, UnitOfWork } from './ports.js';
 
 export interface TransferCommand {
   /** Authenticated caller, injected by the server (never taken from user or model input). */
@@ -40,6 +41,8 @@ export interface TransferDeps {
    * caps what one user can take out of fresh top-ups before a chargeback: see ADR 0019.
    */
   readonly holdAllowance?: bigint;
+  /** Limits per verification level on what a user sends (missing = no KYC limits), ADR 0023. */
+  readonly kyc?: KycPolicy;
 }
 
 const hashRequest = (c: TransferCommand): string =>
@@ -101,6 +104,14 @@ export class TransferService {
     }
 
     const entries = buildTransferEntries(transferId, from.id, to.id, command.amount);
+    // Only a user paying from their own wallet is limited; the provider's top-ups are not.
+    if (this.deps.kyc !== undefined && from.kind === 'wallet') {
+      await enforceKyc(tx, this.deps.kyc, this.deps.clock.now(), {
+        userId: from.ownerId,
+        currency,
+        amount: command.amount.amount,
+      });
+    }
     const onHold = await this.heldFunds(tx, from);
     if (!(await tx.accounts.debit(from, command.amount, { reserve: onHold }))) {
       throw new InsufficientFundsError(

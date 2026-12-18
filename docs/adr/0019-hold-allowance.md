@@ -17,6 +17,6 @@ ADR 0016 left fraud exposure open: a user can top up with a card, send the money
 ## Limits
 
 - One number for all currencies: it is in minor units, so 5000 is 50.00 EUR but 5000 JPY. If currencies with different scales matter, the allowance needs to be per currency.
-- The bound is per wallet. A fraudster with many accounts has many allowances; limiting that needs identity (KYC, device, card fingerprint), which this service does not have.
+- The bound is per wallet. A fraudster with many accounts has many allowances; limiting that needs identity (KYC, device, card fingerprint). KYC levels now exist (ADR 0023) but the allowance does not depend on them.
 - Disputes that arrive after the hold window are not covered, as in ADR 0017.
 - Chargebacks are still applied in full whatever the wallet holds (ADR 0016).

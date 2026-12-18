@@ -7,6 +7,7 @@ import {
   AccountNotFoundError,
   CurrencyMismatchError,
   IdempotencyConflictError,
+  KycLimitError,
   NotRefundableError,
   NotReversibleError,
   RefundTooLargeError,
@@ -27,6 +28,7 @@ const classify = (error: Error): { status: number; code: string } => {
     return { status: 409, code: 'reversal_request_decided' };
   if (error instanceof ReversalAlreadyRequestedError)
     return { status: 409, code: 'reversal_already_requested' };
+  if (error instanceof KycLimitError) return { status: 422, code: 'kyc_limit_exceeded' };
   if (error instanceof NotRefundableError) return { status: 422, code: 'not_refundable' };
   if (error instanceof RefundTooLargeError) return { status: 422, code: 'refund_too_large' };
   if (error instanceof NotReversibleError) return { status: 422, code: 'not_reversible' };
@@ -43,6 +45,7 @@ const classify = (error: Error): { status: number; code: string } => {
   AccountNotFoundError,
   CurrencyMismatchError,
   IdempotencyConflictError,
+  KycLimitError,
   NotRefundableError,
   NotReversibleError,
   RefundTooLargeError,

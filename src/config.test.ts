@@ -1,3 +1,4 @@
+import { generateKeyPair } from './shared/auth/keys.js';
 import { describe, expect, it } from 'vitest';
 import { loadConfig } from './config.js';
 
@@ -19,6 +20,7 @@ describe('loadConfig', () => {
       pspWebhookSecret: secret,
       auth: {
         secret: jwtSecret,
+        publicKeys: [],
         previousSecrets: [],
         issuer: 'payment-ai',
         audience: 'payment-ai',
@@ -124,6 +126,75 @@ describe('loadConfig', () => {
       expect(() => loadConfig({ ...base, FUNDS_HOLD_SECONDS: value })).toThrow(
         /FUNDS_HOLD_SECONDS/,
       );
+    });
+  });
+  describe('KYC limits', () => {
+    const base = {
+      MONGODB_URI: 'mongodb://h',
+      PSP_WEBHOOK_SECRET: secret,
+      AUTH_JWT_SECRET: jwtSecret,
+    };
+    const limits =
+      '{"none":{"perTransfer":"0","dailySend":"0"},"basic":{"perTransfer":"500","dailySend":"800"},"full":{}}';
+
+    it('limits nobody unless configured; an empty value counts as unset', () => {
+      expect(loadConfig(base)).not.toHaveProperty('kycPolicy');
+      expect(loadConfig({ ...base, KYC_LIMITS: '' })).not.toHaveProperty('kycPolicy');
+    });
+    it('reads the limits of every level', () => {
+      expect(loadConfig({ ...base, KYC_LIMITS: limits }).kycPolicy).toEqual({
+        none: { perTransferMinor: 0n, dailySendMinor: 0n },
+        basic: { perTransferMinor: 500n, dailySendMinor: 800n },
+        full: {},
+      });
+    });
+    it.each(['nope', '{"none":{},"basic":{}}', '{"none":{},"basic":{"dailySend":"1"},"full":{}}'])(
+      'refuses %j, and says it is KYC_LIMITS',
+      (value) => {
+        expect(() => loadConfig({ ...base, KYC_LIMITS: value })).toThrow(/KYC_LIMITS/);
+      },
+    );
+  });
+
+  describe('asymmetric keys', () => {
+    const env = { MONGODB_URI: 'mongodb://h', PSP_WEBHOOK_SECRET: secret };
+    const pair = generateKeyPair();
+
+    it('accepts public keys instead of a shared secret: the service then only verifies', () => {
+      const { auth } = loadConfig({ ...env, AUTH_JWT_PUBLIC_KEYS: `k1:${pair.publicKey}` });
+
+      expect(auth.publicKeys.map((k) => k.kid)).toEqual(['k1']);
+      expect(auth).not.toHaveProperty('secret');
+    });
+    it('accepts both, for a time when old HS256 tokens are still around', () => {
+      const { auth } = loadConfig({
+        ...env,
+        AUTH_JWT_SECRET: jwtSecret,
+        AUTH_JWT_PUBLIC_KEYS: `k1:${pair.publicKey}`,
+      });
+
+      expect(auth.secret).toBe(jwtSecret);
+      expect(auth.publicKeys).toHaveLength(1);
+    });
+    it('treats an empty value as unset, so one way of checking tokens is still required', () => {
+      expect(() => loadConfig({ ...env, AUTH_JWT_PUBLIC_KEYS: '' })).toThrow(/AUTH_JWT_SECRET/);
+    });
+    it.each(['k1', 'k1:AAAA', `bad kid:${pair.publicKey}`])(
+      'refuses the public keys %j',
+      (value) => {
+        expect(() => loadConfig({ ...env, AUTH_JWT_PUBLIC_KEYS: value })).toThrow(
+          /AUTH_JWT_PUBLIC_KEYS/,
+        );
+      },
+    );
+    it('does not accept previous HS256 secrets without a current one', () => {
+      expect(() =>
+        loadConfig({
+          ...env,
+          AUTH_JWT_PUBLIC_KEYS: `k1:${pair.publicKey}`,
+          AUTH_JWT_PREVIOUS_SECRETS: jwtSecret,
+        }),
+      ).toThrow(/AUTH_JWT_PREVIOUS_SECRETS/);
     });
   });
   it('requires a token secret of at least 32 characters', () => {

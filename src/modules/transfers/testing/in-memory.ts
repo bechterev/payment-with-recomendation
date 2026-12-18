@@ -10,6 +10,7 @@ import type {
   AccountRepository,
   AccountView,
   IdempotencyRecord,
+  KycRecord,
   ProfileRepository,
   ReversalRequest,
   TransferHistoryRepository,
@@ -28,6 +29,8 @@ interface State {
   transfers: Map<string, TransferRecord>;
   idempotency: Map<string, IdempotencyRecord>;
   reversalRequests: Map<string, ReversalRequest>;
+  kyc: Map<string, KycRecord>;
+  kycUsage: Map<string, bigint>;
 }
 
 const emptyState = (): State => ({
@@ -36,6 +39,8 @@ const emptyState = (): State => ({
   transfers: new Map(),
   idempotency: new Map(),
   reversalRequests: new Map(),
+  kyc: new Map(),
+  kycUsage: new Map(),
 });
 const idemId = (ownerId: string, key: string): string => `${ownerId}\u0000${key}`;
 const toView = (row: AccountRow): AccountView => ({
@@ -245,6 +250,21 @@ export class InMemoryStore {
           const r = s.reversalRequests.get(id);
           if (r?.status !== 'pending') return Promise.resolve(false);
           s.reversalRequests.set(id, { ...r, ...decision });
+          return Promise.resolve(true);
+        },
+      },
+      kyc: {
+        level: (userId) => Promise.resolve(s.kyc.get(userId)?.level ?? 'none'),
+        get: (userId) => Promise.resolve(s.kyc.get(userId)),
+        set: (record) => {
+          s.kyc.set(record.userId, record);
+          return Promise.resolve();
+        },
+        spend: (userId, currency, day, amount, limit) => {
+          const key = JSON.stringify([userId, currency, day]);
+          const total = (s.kycUsage.get(key) ?? 0n) + amount;
+          if (total > limit) return Promise.resolve(false);
+          s.kycUsage.set(key, total);
           return Promise.resolve(true);
         },
       },

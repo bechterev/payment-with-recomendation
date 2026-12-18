@@ -74,6 +74,10 @@ export const idempotencyKeySchema = z.string().regex(/^[A-Za-z0-9._:-]{1,128}$/)
 export const openWalletSchema = z.strictObject({ currency: z.enum(['EUR', 'USD']) });
 export const accountIdSchema = z.string().min(1).max(64);
 
+/** An operator sets how far a user was verified (ADR 0023). */
+export const kycLevelSchema = z.strictObject({ level: z.enum(['none', 'basic', 'full']) });
+export type KycLevelBody = z.output<typeof kycLevelSchema>;
+
 /** An operator asks for a payment to be undone; a different operator decides (ADR 0018). */
 export const reversalRequestSchema = z.strictObject({
   transferId: accountIdSchema,
