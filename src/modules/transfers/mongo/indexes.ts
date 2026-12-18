@@ -21,6 +21,12 @@ export const ensureIndexes = async (db: Db): Promise<void> => {
   await c.ledgerEntries.createIndex({ transferId: 1 });
   await c.ledgerEntries.createIndex({ accountId: 1 });
   await c.transfers.createIndex({ ownerId: 1, createdAt: -1 });
+  // One pending reversal request per payment, also when two operators ask at the same moment.
+  await c.reversalRequests.createIndex(
+    { transferId: 1 },
+    { unique: true, partialFilterExpression: { status: 'pending' } },
+    undefined,
+  );
   await c.reversalRequests.createIndex({ transferId: 1, status: 1 });
   await c.reversalRequests.createIndex({ status: 1, createdAt: -1 });
   // One pending request per user, also when two operators ask at the same moment.

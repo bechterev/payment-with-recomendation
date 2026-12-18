@@ -15,6 +15,7 @@ A reversal takes a whole payment back from the recipient. Until now one operator
 - Any operator may **reject** a pending request (`POST .../reject`, optional `note`), including the one who asked, to withdraw it.
 - `GET /operator/reversal-requests?status=` lists the newest 50.
 - Only one pending request per payment (`409 reversal_already_requested`). A decided request is never changed or deleted; it records who asked, who decided, when, why and the resulting reversal. Two operators racing to approve: exactly one wins, the other gets `409 reversal_request_decided`. A repeated approval by the same approver returns the same reversal.
+- The one-pending-request rule is also enforced by a partial unique index on `transferId` (pending only), so two operators asking at the same moment cannot both succeed. A database that already holds two pending requests for one payment cannot create this index at start-up: decide one of them first.
 - The old `POST /operator/transfers/:id/reverse` is removed (404).
 - Requests for payments that could never be reversed are refused at once, with the same errors as before.
 

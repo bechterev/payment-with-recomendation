@@ -147,6 +147,7 @@ export interface Tx {
     recentTopUps(walletId: string, since: Date): Promise<readonly TransferRecord[]>;
   };
   readonly reversalRequests: {
+    /** Must throw ReversalAlreadyRequestedError when the payment already has a pending request. */
     insert(request: ReversalRequest): Promise<void>;
     get(id: string): Promise<ReversalRequest | undefined>;
     findPendingForTransfer(transferId: string): Promise<ReversalRequest | undefined>;

@@ -4,7 +4,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { systemClock } from '../../../shared/clock.js';
 import { money } from '../../../shared/money.js';
 import { RefundService } from '../adjustments.js';
-import { ReversalRequestDecidedError, SameOperatorError } from '../errors.js';
+import {
+  ReversalAlreadyRequestedError,
+  ReversalRequestDecidedError,
+  SameOperatorError,
+} from '../errors.js';
 import { ReversalRequestService } from '../reversal-requests.js';
 import { TransferService } from '../transfer-service.js';
 import { createMongoClient } from './client.js';
@@ -139,10 +143,19 @@ describe('reversal requests on MongoDB', () => {
     expect((await requests.list(undefined)).map((r) => r.id)).toHaveLength(2);
   });
 
-  it('allows only one pending request per payment', async () => {
+  it('allows only one pending request per payment, even when asked at the same moment', async () => {
     const transferId = await pay();
-    await ask(transferId);
 
-    await expect(ask(transferId, 'ops-2')).rejects.toThrow();
+    const results = await Promise.allSettled(
+      ['ops-1', 'ops-2', 'ops-3'].map((operatorId) => ask(transferId, operatorId)),
+    );
+
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    expect(
+      results.filter(
+        (r) => r.status === 'rejected' && r.reason instanceof ReversalAlreadyRequestedError,
+      ),
+    ).toHaveLength(2);
+    expect(await c.reversalRequests.countDocuments({ transferId, status: 'pending' })).toBe(1);
   });
 });

@@ -6,7 +6,11 @@ import {
   type MongoClient,
 } from 'mongodb';
 import { transition } from '../../ledger/index.js';
-import { DuplicateIdempotencyKeyError, KycRequestPendingError } from '../errors.js';
+import {
+  DuplicateIdempotencyKeyError,
+  KycRequestPendingError,
+  ReversalAlreadyRequestedError,
+} from '../errors.js';
 import type { Tx, UnitOfWork } from '../ports.js';
 import { PSP_OWNER } from '../topup-service.js';
 import { collectionsOf, type Collections } from './collections.js';
@@ -123,17 +127,25 @@ const txFor = (c: Collections, session: ClientSession): Tx => ({
   },
   reversalRequests: {
     insert: async (r) => {
-      await c.reversalRequests.insertOne(
-        {
-          _id: r.id,
-          transferId: r.transferId,
-          reason: r.reason,
-          requestedBy: r.requestedBy,
-          status: r.status,
-          createdAt: r.createdAt,
-        },
-        { session },
-      );
+      try {
+        await c.reversalRequests.insertOne(
+          {
+            _id: r.id,
+            transferId: r.transferId,
+            reason: r.reason,
+            requestedBy: r.requestedBy,
+            status: r.status,
+            createdAt: r.createdAt,
+          },
+          { session },
+        );
+      } catch (error) {
+        // The partial unique index allows one pending request per payment.
+        if (error instanceof MongoServerError && error.code === DUPLICATE_KEY) {
+          throw new ReversalAlreadyRequestedError();
+        }
+        throw error;
+      }
     },
     get: async (id) => {
       const d = await c.reversalRequests.findOne({ _id: id }, { session });
