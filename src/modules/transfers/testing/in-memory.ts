@@ -4,6 +4,7 @@ import {
   DuplicateAccountNumberError,
   DuplicateIdempotencyKeyError,
   DuplicateWalletError,
+  KycRequestPendingError,
 } from '../errors.js';
 import type {
   AccountRecord,
@@ -11,6 +12,7 @@ import type {
   AccountView,
   IdempotencyRecord,
   KycRecord,
+  KycRequest,
   ProfileRepository,
   ReversalRequest,
   TransferHistoryRepository,
@@ -30,6 +32,7 @@ interface State {
   idempotency: Map<string, IdempotencyRecord>;
   reversalRequests: Map<string, ReversalRequest>;
   kyc: Map<string, KycRecord>;
+  kycRequests: Map<string, KycRequest>;
   kycUsage: Map<string, bigint>;
 }
 
@@ -40,6 +43,7 @@ const emptyState = (): State => ({
   idempotency: new Map(),
   reversalRequests: new Map(),
   kyc: new Map(),
+  kycRequests: new Map(),
   kycUsage: new Map(),
 });
 const idemId = (ownerId: string, key: string): string => `${ownerId}\u0000${key}`;
@@ -250,6 +254,30 @@ export class InMemoryStore {
           const r = s.reversalRequests.get(id);
           if (r?.status !== 'pending') return Promise.resolve(false);
           s.reversalRequests.set(id, { ...r, ...decision });
+          return Promise.resolve(true);
+        },
+      },
+      kycRequests: {
+        insert: (request) => {
+          const pending = [...s.kycRequests.values()].some(
+            (r) => r.userId === request.userId && r.status === 'pending',
+          );
+          if (pending) return Promise.reject(new KycRequestPendingError());
+          s.kycRequests.set(request.id, request);
+          return Promise.resolve();
+        },
+        get: (id) => Promise.resolve(s.kycRequests.get(id)),
+        list: (status, limit) =>
+          Promise.resolve(
+            [...s.kycRequests.values()]
+              .filter((r) => status === undefined || r.status === status)
+              .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+              .slice(0, limit),
+          ),
+        decide: (id, decision) => {
+          const r = s.kycRequests.get(id);
+          if (r?.status !== 'pending') return Promise.resolve(false);
+          s.kycRequests.set(id, { ...r, ...decision });
           return Promise.resolve(true);
         },
       },

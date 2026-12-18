@@ -7,7 +7,12 @@ import {
   AccountNotFoundError,
   CurrencyMismatchError,
   IdempotencyConflictError,
+  KycApprovalRequiredError,
   KycLimitError,
+  KycNotAnUpgradeError,
+  KycRequestDecidedError,
+  KycRequestNotFoundError,
+  KycRequestPendingError,
   NotRefundableError,
   NotReversibleError,
   RefundTooLargeError,
@@ -28,6 +33,13 @@ const classify = (error: Error): { status: number; code: string } => {
     return { status: 409, code: 'reversal_request_decided' };
   if (error instanceof ReversalAlreadyRequestedError)
     return { status: 409, code: 'reversal_already_requested' };
+  if (error instanceof KycApprovalRequiredError)
+    return { status: 422, code: 'kyc_approval_required' };
+  if (error instanceof KycNotAnUpgradeError) return { status: 422, code: 'kyc_not_an_upgrade' };
+  if (error instanceof KycRequestNotFoundError)
+    return { status: 404, code: 'kyc_request_not_found' };
+  if (error instanceof KycRequestDecidedError) return { status: 409, code: 'kyc_request_decided' };
+  if (error instanceof KycRequestPendingError) return { status: 409, code: 'kyc_request_pending' };
   if (error instanceof KycLimitError) return { status: 422, code: 'kyc_limit_exceeded' };
   if (error instanceof NotRefundableError) return { status: 422, code: 'not_refundable' };
   if (error instanceof RefundTooLargeError) return { status: 422, code: 'refund_too_large' };
@@ -45,7 +57,12 @@ const classify = (error: Error): { status: number; code: string } => {
   AccountNotFoundError,
   CurrencyMismatchError,
   IdempotencyConflictError,
+  KycApprovalRequiredError,
   KycLimitError,
+  KycNotAnUpgradeError,
+  KycRequestDecidedError,
+  KycRequestNotFoundError,
+  KycRequestPendingError,
   NotRefundableError,
   NotReversibleError,
   RefundTooLargeError,

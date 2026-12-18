@@ -86,7 +86,12 @@ import { TransferService } from './transfer-service.js';
       provide: KycService,
       inject: [UNIT_OF_WORK, { token: KYC_POLICY, optional: true }],
       useFactory: (uow: UnitOfWork, policy: KycPolicy | undefined): KycService =>
-        new KycService({ uow, clock: systemClock, ...(policy === undefined ? {} : { policy }) }),
+        new KycService({
+          uow,
+          clock: systemClock,
+          newId: () => randomUUID(),
+          ...(policy === undefined ? {} : { policy }),
+        }),
     },
     {
       provide: ReversalRequestService,

@@ -1,7 +1,7 @@
 import type { Collection, Db } from 'mongodb';
 import type { Currency } from '../../../shared/money.js';
 import type { AccountKind, Direction, TransferStatus } from '../../ledger/index.js';
-import type { KycLevel, ReversalRequestStatus, TransferKind } from '../ports.js';
+import type { KycLevel, KycRequestStatus, ReversalRequestStatus, TransferKind } from '../ports.js';
 
 export interface AccountDoc {
   _id: string;
@@ -68,6 +68,17 @@ export interface KycDoc {
   setBy: string;
   setAt: Date;
 }
+export interface KycRequestDoc {
+  _id: string;
+  userId: string;
+  level: KycLevel;
+  requestedBy: string;
+  status: KycRequestStatus;
+  createdAt: Date;
+  decidedBy?: string;
+  decidedAt?: Date;
+  note?: string;
+}
 /** What a user sent on one UTC day in one currency; MongoDB deletes it two days after the day ends. */
 export interface KycUsageDoc {
   /** JSON of [userId, currency, day]. */
@@ -84,6 +95,7 @@ export interface Collections {
   readonly profiles: Collection<ProfileDoc>;
   readonly reversalRequests: Collection<ReversalRequestDoc>;
   readonly kyc: Collection<KycDoc>;
+  readonly kycRequests: Collection<KycRequestDoc>;
   readonly kycUsage: Collection<KycUsageDoc>;
 }
 
@@ -95,5 +107,6 @@ export const collectionsOf = (db: Db): Collections => ({
   profiles: db.collection<ProfileDoc>('profiles'),
   reversalRequests: db.collection<ReversalRequestDoc>('reversal_requests'),
   kyc: db.collection<KycDoc>('kyc_levels'),
+  kycRequests: db.collection<KycRequestDoc>('kyc_requests'),
   kycUsage: db.collection<KycUsageDoc>('kyc_usage'),
 });

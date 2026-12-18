@@ -3,9 +3,12 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
   Inject,
   Param,
+  Post,
   Put,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import { isUserId } from '../../../shared/auth/jwt.js';
@@ -18,7 +21,17 @@ import {
 import { RateLimit, RateLimitGuard } from '../../../shared/rate-limit/rate-limit.guard.js';
 import { KycService, type KycStatus } from '../kyc.js';
 import { RATE_RULES } from './rate-rules.js';
-import { kycLevelSchema, type KycLevelBody } from './schemas.js';
+import { toKycRequestView, type KycRequestView } from './kyc-request-view.js';
+import {
+  kycLevelSchema,
+  kycRequestSchema,
+  rejectionSchema,
+  reversalListQuerySchema,
+  type KycLevelBody,
+  type KycRequestBody,
+  type RejectionBody,
+  type ReversalListQuery,
+} from './schemas.js';
 
 interface KycView {
   readonly userId: string;
@@ -61,6 +74,7 @@ export class KycController {
     return toView(await this.kyc.status(userIdOf(userId)));
   }
 
+  /** Lowers or keeps a level at once. Raising one is refused here: it goes through a request. */
   @Put('operator/users/:userId/kyc')
   @RequireRole('operator')
   @RateLimit(RATE_RULES.kyc)
@@ -75,5 +89,62 @@ export class KycController {
       setBy: record.setBy,
       setAt: record.setAt.toISOString(),
     };
+  }
+
+  /** Asks to raise a user's level. Nothing changes until a different operator approves (ADR 0024). */
+  @Post('operator/kyc-requests')
+  @RequireRole('operator')
+  @RateLimit(RATE_RULES.kyc)
+  async ask(
+    @CurrentUserId() operatorId: string,
+    @Body({ schema: kycRequestSchema }) body: KycRequestBody,
+  ): Promise<KycRequestView> {
+    const request = await this.kyc.request({
+      operatorId,
+      userId: userIdOf(body.userId),
+      level: body.level,
+    });
+    return toKycRequestView(request);
+  }
+
+  @Get('operator/kyc-requests')
+  @RequireRole('operator')
+  async list(
+    @Query({ schema: reversalListQuerySchema }) query: ReversalListQuery,
+  ): Promise<{ items: KycRequestView[] }> {
+    return { items: (await this.kyc.list(query.status)).map(toKycRequestView) };
+  }
+
+  /** A different operator than the one who asked; the same one gets 403 `same_operator`. */
+  @Post('operator/kyc-requests/:id/approve')
+  @RequireRole('operator')
+  @RateLimit(RATE_RULES.kyc)
+  @HttpCode(200)
+  async approve(
+    @CurrentUserId() operatorId: string,
+    @Param('id') requestId: string,
+  ): Promise<{ request: KycRequestView; kyc: KycView }> {
+    const { request } = await this.kyc.approve({ operatorId, requestId });
+    return {
+      request: toKycRequestView(request),
+      kyc: toView(await this.kyc.status(request.userId)),
+    };
+  }
+
+  @Post('operator/kyc-requests/:id/reject')
+  @RequireRole('operator')
+  @RateLimit(RATE_RULES.kyc)
+  @HttpCode(200)
+  async reject(
+    @CurrentUserId() operatorId: string,
+    @Param('id') requestId: string,
+    @Body({ schema: rejectionSchema }) body: RejectionBody,
+  ): Promise<KycRequestView> {
+    const request = await this.kyc.reject({
+      operatorId,
+      requestId,
+      ...(body.note === undefined ? {} : { note: body.note }),
+    });
+    return toKycRequestView(request);
   }
 }

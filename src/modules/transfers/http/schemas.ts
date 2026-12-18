@@ -77,6 +77,12 @@ export const accountIdSchema = z.string().min(1).max(64);
 /** An operator sets how far a user was verified (ADR 0023). */
 export const kycLevelSchema = z.strictObject({ level: z.enum(['none', 'basic', 'full']) });
 export type KycLevelBody = z.output<typeof kycLevelSchema>;
+/** A request to raise a user's level; the level asked for is above `none` by definition. */
+export const kycRequestSchema = z.strictObject({
+  userId: z.string().min(1).max(64),
+  level: z.enum(['basic', 'full']),
+});
+export type KycRequestBody = z.output<typeof kycRequestSchema>;
 
 /** An operator asks for a payment to be undone; a different operator decides (ADR 0018). */
 export const reversalRequestSchema = z.strictObject({

@@ -2,6 +2,14 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { Clock } from '../../shared/clock.js';
 import { money } from '../../shared/money.js';
 import { ChargebackService, RefundService } from './adjustments.js';
+import {
+  KycApprovalRequiredError,
+  KycNotAnUpgradeError,
+  KycRequestDecidedError,
+  KycRequestNotFoundError,
+  KycRequestPendingError,
+  SameOperatorError,
+} from './errors.js';
 import { KycLimitError, KycService, parseKycPolicy } from './kyc.js';
 import type { AccountRecord, KycPolicy } from './ports.js';
 import { InMemoryStore } from './testing/in-memory.js';
@@ -54,8 +62,17 @@ const pay = (
     toAccountId: to.id,
     amount: money(cents, 'EUR'),
   });
-const level = (userId: string, to: 'none' | 'basic' | 'full'): Promise<unknown> =>
-  kyc.set({ operatorId: 'ops-1', userId, level: to });
+const ORDER = ['none', 'basic', 'full'] as const;
+/** Gets a user to a level the way an operator would: lowering at once, raising with a second operator. */
+const level = async (userId: string, to: (typeof ORDER)[number]): Promise<void> => {
+  const current = (await kyc.status(userId)).level;
+  if (ORDER.indexOf(to) > ORDER.indexOf(current)) {
+    const asked = await kyc.request({ operatorId: 'ops-1', userId, level: to });
+    await kyc.approve({ operatorId: 'ops-2', requestId: asked.id });
+  } else {
+    await kyc.set({ operatorId: 'ops-1', userId, level: to });
+  }
+};
 
 beforeEach(() => {
   now.value = Date.parse('2026-01-01T12:00:00.000Z');
@@ -225,14 +242,22 @@ describe('KycService', () => {
     expect((await kyc.status('alice')).limits).toEqual({});
   });
   it('records who set the level and when', async () => {
-    const result = await kyc.set({ operatorId: 'ops-7', userId: 'alice', level: 'full' });
+    await level('alice', 'full');
 
-    expect(result).toMatchObject({ userId: 'alice', level: 'full', setBy: 'ops-7' });
+    const result = await kyc.set({ operatorId: 'ops-7', userId: 'alice', level: 'basic' });
+
+    expect(result).toMatchObject({ userId: 'alice', level: 'basic', setBy: 'ops-7' });
     expect(result.setAt).toEqual(new Date(now.value));
   });
   it('does not let an operator verify a provider account or something that is not a user id', async () => {
-    await expect(level('system:psp', 'full')).rejects.toThrow(/user id/);
-    await expect(level('a b', 'full')).rejects.toThrow(/user id/);
+    for (const userId of ['system:psp', 'a b']) {
+      await expect(kyc.request({ operatorId: 'ops-1', userId, level: 'full' })).rejects.toThrow(
+        /user id/,
+      );
+      await expect(kyc.set({ operatorId: 'ops-1', userId, level: 'none' })).rejects.toThrow(
+        /user id/,
+      );
+    }
   });
 });
 
@@ -286,5 +311,121 @@ describe('parseKycPolicy', () => {
     const parsed = parseKycPolicy(text);
 
     expect('error' in parsed && parsed.error).toMatch(/more verification/);
+  });
+});
+
+describe('raising a level needs a second operator', () => {
+  const ask = (
+    userId = 'alice',
+    to: 'basic' | 'full' = 'basic',
+    operatorId = 'ops-1',
+  ): ReturnType<KycService['request']> => kyc.request({ operatorId, userId, level: to });
+  const approve = (requestId: string, operatorId = 'ops-2'): ReturnType<KycService['approve']> =>
+    kyc.approve({ operatorId, requestId });
+
+  it('refuses to raise a level directly, and changes nothing', async () => {
+    await expect(
+      kyc.set({ operatorId: 'ops-1', userId: 'alice', level: 'full' }),
+    ).rejects.toBeInstanceOf(KycApprovalRequiredError);
+
+    expect((await kyc.status('alice')).level).toBe('none');
+  });
+  it('lowers or keeps a level at once, by any operator', async () => {
+    await level('alice', 'full');
+
+    await kyc.set({ operatorId: 'ops-3', userId: 'alice', level: 'basic' });
+    expect((await kyc.status('alice')).level).toBe('basic');
+    await kyc.set({ operatorId: 'ops-3', userId: 'alice', level: 'basic' });
+    expect((await kyc.status('alice')).level).toBe('basic');
+  });
+  it('records a pending request and changes nothing for the user', async () => {
+    const request = await ask('alice', 'full');
+
+    expect(request).toMatchObject({
+      userId: 'alice',
+      level: 'full',
+      requestedBy: 'ops-1',
+      status: 'pending',
+    });
+    expect((await kyc.status('alice')).level).toBe('none');
+    await expect(pay(1n)).rejects.toBeInstanceOf(KycLimitError);
+  });
+  it('raises the level when a different operator approves, and records both', async () => {
+    const request = await ask('alice', 'basic');
+
+    const { request: decided, record } = await approve(request.id, 'ops-2');
+
+    expect(decided).toMatchObject({ status: 'approved', decidedBy: 'ops-2', requestedBy: 'ops-1' });
+    expect(record).toMatchObject({ userId: 'alice', level: 'basic', setBy: 'ops-2' });
+    await pay(100n);
+  });
+  it('refuses the operator who asked, and leaves the request pending', async () => {
+    const request = await ask();
+
+    await expect(approve(request.id, 'ops-1')).rejects.toBeInstanceOf(SameOperatorError);
+
+    expect((await kyc.list('pending')).map((r) => r.id)).toEqual([request.id]);
+    expect((await kyc.status('alice')).level).toBe('none');
+  });
+  it('lets only one of two approvers at once decide it', async () => {
+    const request = await ask();
+
+    const results = await Promise.allSettled([
+      approve(request.id, 'ops-2'),
+      approve(request.id, 'ops-3'),
+    ]);
+
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    expect(
+      results.filter((r) => r.status === 'rejected' && r.reason instanceof KycRequestDecidedError),
+    ).toHaveLength(1);
+  });
+  it('refuses to approve what was already decided, or what does not exist', async () => {
+    const request = await ask();
+    await approve(request.id);
+
+    await expect(approve(request.id, 'ops-3')).rejects.toBeInstanceOf(KycRequestDecidedError);
+    await expect(approve('nope')).rejects.toBeInstanceOf(KycRequestNotFoundError);
+  });
+  it('allows one pending request per user, and another once it is decided', async () => {
+    const first = await ask('alice', 'basic');
+
+    await expect(ask('alice', 'full', 'ops-3')).rejects.toBeInstanceOf(KycRequestPendingError);
+    await ask('bob', 'basic');
+    await kyc.reject({ operatorId: 'ops-2', requestId: first.id });
+    await ask('alice', 'full', 'ops-3');
+  });
+  it('refuses a request that is not an upgrade', async () => {
+    await level('alice', 'basic');
+
+    await expect(ask('alice', 'basic')).rejects.toBeInstanceOf(KycNotAnUpgradeError);
+  });
+  it('lets any operator reject, including the one who asked, and a rejected request cannot be approved', async () => {
+    const request = await ask();
+
+    const rejected = await kyc.reject({
+      operatorId: 'ops-1',
+      requestId: request.id,
+      note: 'mistake',
+    });
+
+    expect(rejected).toMatchObject({ status: 'rejected', decidedBy: 'ops-1', note: 'mistake' });
+    await expect(approve(request.id)).rejects.toBeInstanceOf(KycRequestDecidedError);
+    await expect(kyc.reject({ operatorId: 'ops-2', requestId: request.id })).rejects.toBeInstanceOf(
+      KycRequestDecidedError,
+    );
+    await expect(kyc.reject({ operatorId: 'ops-2', requestId: 'nope' })).rejects.toBeInstanceOf(
+      KycRequestNotFoundError,
+    );
+  });
+  it('lists requests newest first, optionally by status', async () => {
+    const a = await ask('alice');
+    now.value += 1000;
+    const b = await ask('bob');
+    await kyc.reject({ operatorId: 'ops-2', requestId: a.id });
+
+    expect((await kyc.list(undefined)).map((r) => r.id)).toEqual([b.id, a.id]);
+    expect((await kyc.list('pending')).map((r) => r.id)).toEqual([b.id]);
+    expect((await kyc.list('rejected')).map((r) => r.id)).toEqual([a.id]);
   });
 });

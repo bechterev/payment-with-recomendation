@@ -50,6 +50,29 @@ export interface KycRecord {
   readonly setAt: Date;
 }
 
+export type KycRequestStatus = 'pending' | 'approved' | 'rejected';
+
+/** An operator asks to raise a user's level; a different operator decides (ADR 0024). Never deleted. */
+export interface KycRequest {
+  readonly id: string;
+  readonly userId: string;
+  /** The level asked for. */
+  readonly level: KycLevel;
+  readonly requestedBy: string;
+  readonly status: KycRequestStatus;
+  readonly createdAt: Date;
+  readonly decidedBy?: string;
+  readonly decidedAt?: Date;
+  readonly note?: string;
+}
+
+export interface KycDecision {
+  readonly status: 'approved' | 'rejected';
+  readonly decidedBy: string;
+  readonly decidedAt: Date;
+  readonly note?: string;
+}
+
 export type ReversalRequestStatus = 'pending' | 'approved' | 'rejected';
 
 /**
@@ -134,6 +157,15 @@ export interface Tx {
     ): Promise<readonly ReversalRequest[]>;
     /** Atomically decides a request that is still pending. Returns false (changing nothing) otherwise. */
     decide(id: string, decision: ReversalDecision): Promise<boolean>;
+  };
+  readonly kycRequests: {
+    /** Must throw KycRequestPendingError when the user already has a pending request. */
+    insert(request: KycRequest): Promise<void>;
+    get(id: string): Promise<KycRequest | undefined>;
+    /** Newest first. */
+    list(status: KycRequestStatus | undefined, limit: number): Promise<readonly KycRequest[]>;
+    /** Atomically decides a request that is still pending. Returns false (changing nothing) otherwise. */
+    decide(id: string, decision: KycDecision): Promise<boolean>;
   };
   readonly kyc: {
     /** `none` for a user nobody has verified. */

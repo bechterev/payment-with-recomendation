@@ -27,6 +27,32 @@ export class KycLimitError extends Error {
     );
   }
 }
+/** Raising a level needs a request that a second operator approves (ADR 0024); lowering does not. */
+export class KycApprovalRequiredError extends Error {
+  constructor() {
+    super('raising a verification level needs a request approved by a second operator');
+  }
+}
+export class KycNotAnUpgradeError extends Error {
+  constructor() {
+    super('the requested level is not higher than the current one');
+  }
+}
+export class KycRequestNotFoundError extends Error {
+  constructor() {
+    super('verification request not found');
+  }
+}
+export class KycRequestDecidedError extends Error {
+  constructor() {
+    super('this verification request was already decided');
+  }
+}
+export class KycRequestPendingError extends Error {
+  constructor() {
+    super('this user already has a verification request waiting for a decision');
+  }
+}
 export class ReversalRequestNotFoundError extends Error {
   constructor() {
     super('reversal request not found');
@@ -35,7 +61,7 @@ export class ReversalRequestNotFoundError extends Error {
 /** Approving a reversal you asked for yourself defeats the point of a second person. */
 export class SameOperatorError extends Error {
   constructor() {
-    super('a reversal must be approved by a different operator than the one who asked for it');
+    super('a request must be approved by a different operator than the one who asked for it');
   }
 }
 export class ReversalRequestDecidedError extends Error {

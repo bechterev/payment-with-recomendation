@@ -6,11 +6,11 @@ import {
   type MongoClient,
 } from 'mongodb';
 import { transition } from '../../ledger/index.js';
-import { DuplicateIdempotencyKeyError } from '../errors.js';
+import { DuplicateIdempotencyKeyError, KycRequestPendingError } from '../errors.js';
 import type { Tx, UnitOfWork } from '../ports.js';
 import { PSP_OWNER } from '../topup-service.js';
 import { collectionsOf, type Collections } from './collections.js';
-import { toReversalRequest, toTransferRecord } from './mappers.js';
+import { toKycRequest, toReversalRequest, toTransferRecord } from './mappers.js';
 
 const DUPLICATE_KEY = 11000;
 const DAY_MS = 86_400_000;
@@ -163,6 +163,56 @@ const txFor = (c: Collections, session: ClientSession): Tx => ({
             ...(decision.reversalTransferId === undefined
               ? {}
               : { reversalTransferId: decision.reversalTransferId }),
+            ...(decision.note === undefined ? {} : { note: decision.note }),
+          },
+        },
+        { session },
+      );
+      return result.matchedCount === 1;
+    },
+  },
+  kycRequests: {
+    insert: async (r) => {
+      try {
+        await c.kycRequests.insertOne(
+          {
+            _id: r.id,
+            userId: r.userId,
+            level: r.level,
+            requestedBy: r.requestedBy,
+            status: r.status,
+            createdAt: r.createdAt,
+          },
+          { session },
+        );
+      } catch (error) {
+        // The partial unique index allows one pending request per user.
+        if (error instanceof MongoServerError && error.code === DUPLICATE_KEY) {
+          throw new KycRequestPendingError();
+        }
+        throw error;
+      }
+    },
+    get: async (id) => {
+      const d = await c.kycRequests.findOne({ _id: id }, { session });
+      return d ? toKycRequest(d) : undefined;
+    },
+    list: async (status, limit) => {
+      const docs = await c.kycRequests
+        .find(status === undefined ? {} : { status }, { session })
+        .sort({ createdAt: -1, _id: -1 })
+        .limit(limit)
+        .toArray();
+      return docs.map(toKycRequest);
+    },
+    decide: async (id, decision) => {
+      const result = await c.kycRequests.updateOne(
+        { _id: id, status: 'pending' },
+        {
+          $set: {
+            status: decision.status,
+            decidedBy: decision.decidedBy,
+            decidedAt: decision.decidedAt,
             ...(decision.note === undefined ? {} : { note: decision.note }),
           },
         },

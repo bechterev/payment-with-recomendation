@@ -8,7 +8,7 @@ Every user was treated the same, whether or not anybody knew who they were. The 
 
 ## Decision
 
-- A user has a level: `none` (the default for everyone), `basic` or `full`. An **operator** sets it with `PUT /operator/users/:userId/kyc` (`{ "level": "basic" }`), and the record keeps who set it and when. A user can never set their own. `GET /kyc` shows a user their own level and limits; `GET /operator/users/:userId/kyc` shows anyone's, to operators.
+- A user has a level: `none` (the default for everyone), `basic` or `full`. An **operator** sets it: lowering at once with `PUT /operator/users/:userId/kyc`, raising by a request that a second operator approves (ADR 0024). The record keeps who set it and when. A user can never set their own. `GET /kyc` shows a user their own level and limits; `GET /operator/users/:userId/kyc` shows anyone's, to operators.
 - `KYC_LIMITS` (JSON, optional) gives each level its limits, in minor units of the payment's currency:
 
   ```
@@ -26,7 +26,7 @@ Every user was treated the same, whether or not anybody knew who they were. The 
 
 - One number for both currencies, in minor units (5000 is 50.00 EUR but also 50.00 USD). Different limits per currency need a different configuration.
 - A change of level takes effect on the very next payment, in both directions.
-- Raising a level is as sensitive as any operator action, but one operator can do it alone here. The record of who did it exists; a second approval, like the one for reversals (ADR 0018), is the natural next step. Lowering a level is always safe.
+- Raising a level needs a second operator (ADR 0024); lowering is immediate and always safe.
 - Nothing here talks to a verification provider. A webhook from one (signed like ADR 0004) that sets the level would be a small addition on top; the rule that a user can never set their own level must stay.
 - Limits count what is sent, not what is received, and not the total over a month or the number of payments.
 - The wallet allowance (ADR 0019) is still per wallet, not per person; levels make it possible to give unverified users a small allowance and verified ones more, but that is not wired up.

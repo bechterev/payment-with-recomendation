@@ -1,8 +1,24 @@
 import { z } from 'zod';
 import type { Clock } from '../../shared/clock.js';
 import { isUserId } from '../../shared/auth/jwt.js';
-import { KycLimitError } from './errors.js';
-import type { KycLevel, KycPolicy, KycRecord, KycRule, Tx, UnitOfWork } from './ports.js';
+import {
+  KycApprovalRequiredError,
+  KycLimitError,
+  KycNotAnUpgradeError,
+  KycRequestDecidedError,
+  KycRequestNotFoundError,
+  SameOperatorError,
+} from './errors.js';
+import type {
+  KycLevel,
+  KycPolicy,
+  KycRecord,
+  KycRequest,
+  KycRequestStatus,
+  KycRule,
+  Tx,
+  UnitOfWork,
+} from './ports.js';
 
 export { KycLimitError };
 
@@ -89,6 +105,7 @@ export const enforceKyc = async (
 export interface KycDeps {
   readonly uow: UnitOfWork;
   readonly clock: Clock;
+  readonly newId: () => string;
   /** Missing when KYC is not configured: levels can still be recorded, nothing is limited. */
   readonly policy?: KycPolicy;
 }
@@ -99,7 +116,14 @@ export interface KycStatus {
   readonly limits: KycRule;
 }
 
-/** Reads and sets a user's verification level. Who may call it is decided by the HTTP layer. */
+const rank = (level: KycLevel): number => KYC_LEVELS.indexOf(level);
+const LIST_LIMIT = 50;
+
+/**
+ * Reads and sets a user's verification level. Lowering a level is immediate (it only takes ability
+ * away), raising it is a request that a different operator approves (ADR 0024), the same rule as for
+ * reversals. Who may call what is decided by the HTTP layer.
+ */
 export class KycService {
   constructor(private readonly deps: KycDeps) {}
 
@@ -108,19 +132,98 @@ export class KycService {
     return { userId, level, limits: this.deps.policy?.[level] ?? {} };
   }
 
+  /** Sets a level that is not higher than the current one. Raising goes through `request`. */
   async set(command: {
     readonly operatorId: string;
     readonly userId: string;
     readonly level: KycLevel;
   }): Promise<KycRecord> {
     if (!isUserId(command.userId)) throw new Error('not a valid user id');
-    const record: KycRecord = {
-      userId: command.userId,
-      level: command.level,
-      setBy: command.operatorId,
-      setAt: this.deps.clock.now(),
-    };
-    await this.deps.uow.run((tx) => tx.kyc.set(record));
-    return record;
+    return this.deps.uow.run(async (tx) => {
+      if (rank(command.level) > rank(await tx.kyc.level(command.userId))) {
+        throw new KycApprovalRequiredError();
+      }
+      const record = this.record(command.userId, command.level, command.operatorId);
+      await tx.kyc.set(record);
+      return record;
+    });
+  }
+
+  /** An operator asks to raise a user's level. Nothing changes until a different operator approves. */
+  async request(command: {
+    readonly operatorId: string;
+    readonly userId: string;
+    readonly level: KycLevel;
+  }): Promise<KycRequest> {
+    if (!isUserId(command.userId)) throw new Error('not a valid user id');
+    return this.deps.uow.run(async (tx) => {
+      if (rank(command.level) <= rank(await tx.kyc.level(command.userId))) {
+        throw new KycNotAnUpgradeError();
+      }
+      const request: KycRequest = {
+        id: this.deps.newId(),
+        userId: command.userId,
+        level: command.level,
+        requestedBy: command.operatorId,
+        status: 'pending',
+        createdAt: this.deps.clock.now(),
+      };
+      await tx.kycRequests.insert(request); // refuses a second pending request for the user
+      return request;
+    });
+  }
+
+  /**
+   * A different operator approves. The request is decided first, in one conditional write, and the
+   * level is raised in the same transaction: of two operators approving at once only one wins. The
+   * level cannot have moved since the request was made: nothing else can raise it while it is pending
+   * (one pending request per user, and `set` refuses to raise).
+   */
+  async approve(command: {
+    readonly operatorId: string;
+    readonly requestId: string;
+  }): Promise<{ request: KycRequest; record: KycRecord }> {
+    return this.deps.uow.run(async (tx) => {
+      const found = await tx.kycRequests.get(command.requestId);
+      if (!found) throw new KycRequestNotFoundError();
+      if (found.requestedBy === command.operatorId) throw new SameOperatorError();
+      const decision = {
+        status: 'approved',
+        decidedBy: command.operatorId,
+        decidedAt: this.deps.clock.now(),
+      } as const;
+      if (!(await tx.kycRequests.decide(found.id, decision))) throw new KycRequestDecidedError();
+      const record = this.record(found.userId, found.level, command.operatorId);
+      await tx.kyc.set(record);
+      return { request: { ...found, ...decision }, record };
+    });
+  }
+
+  /** Any operator may reject, also the one who asked (to withdraw the request). */
+  async reject(command: {
+    readonly operatorId: string;
+    readonly requestId: string;
+    readonly note?: string;
+  }): Promise<KycRequest> {
+    return this.deps.uow.run(async (tx) => {
+      const found = await tx.kycRequests.get(command.requestId);
+      if (!found) throw new KycRequestNotFoundError();
+      const decision = {
+        status: 'rejected',
+        decidedBy: command.operatorId,
+        decidedAt: this.deps.clock.now(),
+        ...(command.note === undefined ? {} : { note: command.note }),
+      } as const;
+      if (!(await tx.kycRequests.decide(found.id, decision))) throw new KycRequestDecidedError();
+      return { ...found, ...decision };
+    });
+  }
+
+  list(status: KycRequestStatus | undefined): Promise<readonly KycRequest[]> {
+    return this.deps.uow.run((tx) => tx.kycRequests.list(status, LIST_LIMIT));
+  }
+
+  private record(userId: string, level: KycLevel, setBy: string): KycRecord {
+    return { userId, level, setBy, setAt: this.deps.clock.now() };
   }
 }
