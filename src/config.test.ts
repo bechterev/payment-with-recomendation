@@ -284,6 +284,69 @@ describe('loadConfig', () => {
       expect(from('off')).toBeUndefined();
       expect(() => from('low')).toThrow(/RISK_REVIEW_FROM/);
     });
+    it('does not search the documents unless asked to', () => {
+      expect(loadConfig(env).docs).toBeUndefined();
+    });
+    it('reads where the document search gets its embeddings', () => {
+      const { docs } = loadConfig({
+        ...env,
+        DOCS_EMBEDDING_BASE_URL: 'http://localhost:11434/v1',
+        DOCS_EMBEDDING_MODEL: 'nomic-embed-text',
+      });
+
+      expect(docs).toEqual({
+        dir: 'docs',
+        embedding: { baseUrl: 'http://localhost:11434/v1', model: 'nomic-embed-text' },
+        minScore: 0.3,
+      });
+    });
+    it('reads the folder, the minimum score and the key of the document search', () => {
+      const { docs } = loadConfig({
+        ...env,
+        DOCS_EMBEDDING_BASE_URL: 'https://api.example.com/v1',
+        DOCS_EMBEDDING_MODEL: 'm',
+        DOCS_EMBEDDING_API_KEY: 'k',
+        DOCS_DIR: 'handbook',
+        DOCS_MIN_SCORE: '0.5',
+      });
+
+      expect(docs).toEqual({
+        dir: 'handbook',
+        embedding: { baseUrl: 'https://api.example.com/v1', model: 'm', apiKey: 'k' },
+        minScore: 0.5,
+      });
+    });
+    it.each([
+      [{ DOCS_EMBEDDING_BASE_URL: 'http://localhost:1/v1' }, /set both or neither/],
+      [{ DOCS_EMBEDDING_MODEL: 'm' }, /set both or neither/],
+      [{ DOCS_EMBEDDING_API_KEY: 'k' }, /DOCS_EMBEDDING_API_KEY: needs/],
+      [
+        { DOCS_EMBEDDING_BASE_URL: 'ftp://x', DOCS_EMBEDDING_MODEL: 'm' },
+        /DOCS_EMBEDDING_BASE_URL: must start with http/,
+      ],
+      [
+        { DOCS_EMBEDDING_BASE_URL: 'nope', DOCS_EMBEDDING_MODEL: 'm' },
+        /DOCS_EMBEDDING_BASE_URL: must be a URL/,
+      ],
+      [
+        {
+          DOCS_EMBEDDING_BASE_URL: 'http://example.com/v1',
+          DOCS_EMBEDDING_MODEL: 'm',
+          DOCS_EMBEDDING_API_KEY: 'k',
+        },
+        /DOCS_EMBEDDING_BASE_URL: an API key requires https/,
+      ],
+      [
+        {
+          DOCS_EMBEDDING_BASE_URL: 'http://localhost/v1',
+          DOCS_EMBEDDING_MODEL: 'm',
+          DOCS_MIN_SCORE: '2',
+        },
+        /DOCS_MIN_SCORE/,
+      ],
+    ])('refuses the document search settings %j', (extra, message) => {
+      expect(() => loadConfig({ ...env, ...extra })).toThrow(message);
+    });
     it('reads thresholds', () => {
       const { risk } = loadConfig({ ...env, RISK_MODE: 'shadow', RISK_PARAMS: '{"fanIn":9}' });
 

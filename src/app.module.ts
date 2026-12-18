@@ -8,6 +8,7 @@ import {
   AssistantMongoModule,
   LanguageModelModule,
 } from './modules/assistant/index.js';
+import { KnowledgeModule } from './modules/knowledge/index.js';
 import {
   MongoPersistenceModule,
   PspConfigModule,
@@ -39,6 +40,8 @@ export class AppModule {
         ...(config.risk === undefined
           ? []
           : [RiskModule.forRoot(config.risk.params, config.risk.versions, config.risk.reviewFrom)]),
+        // Operator search over the documents: only when an embedding model is configured (ADR 0029).
+        ...(config.docs === undefined ? [] : [KnowledgeModule.forRoot(config.docs)]),
         // The assistant (and its routes) exists only when a model is configured.
         ...(config.assistant.model === undefined
           ? []

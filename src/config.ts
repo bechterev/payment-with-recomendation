@@ -17,10 +17,13 @@ import {
   type AgentLimits,
   type ModelConfig,
 } from './modules/assistant/index.js';
+import type { KnowledgeOptions } from './modules/knowledge/index.js';
 
 /** docker-compose style `VAR=` means "not set". */
 const optional = <T extends z.ZodType>(schema: T): z.ZodType<z.output<T> | undefined> =>
   z.preprocess((v) => (v === '' ? undefined : v), schema.optional());
+/** Cosine similarity below which a passage is not shown. A starting point: tune it with `npm run docs:eval`. */
+const DEFAULT_DOCS_MIN_SCORE = 0.3;
 const positiveInt = z.coerce.number().int().min(1);
 
 const envSchema = z.object({
@@ -56,6 +59,12 @@ const envSchema = z.object({
   RISK_VERSIONS: optional(z.string().min(1)),
   /** The lowest bucket that queues a payment for review: `high` (default), `medium` or `off` (ADR 0028). */
   RISK_REVIEW_FROM: optional(z.enum(['off', 'medium', 'high'])),
+  /** Operator search over the documents (ADR 0029): on when the embedding endpoint and model are set. */
+  DOCS_EMBEDDING_BASE_URL: optional(z.string().min(1)),
+  DOCS_EMBEDDING_MODEL: optional(z.string().min(1)),
+  DOCS_EMBEDDING_API_KEY: optional(z.string().min(1)),
+  DOCS_DIR: optional(z.string().min(1)),
+  DOCS_MIN_SCORE: optional(z.coerce.number().min(0).max(1)),
   ASSISTANT_PROVIDER: optional(z.enum(['disabled', 'openai-compatible', 'anthropic', 'http'])),
   ASSISTANT_MODEL: optional(z.string().min(1)),
   ASSISTANT_BASE_URL: optional(z.string().min(1)),
@@ -110,6 +119,8 @@ export interface AppConfig {
     /** Missing: no review queue. */
     readonly reviewFrom?: 'medium' | 'high';
   };
+  /** Present only when an embedding model is configured: operator search over the documents (ADR 0029). */
+  readonly docs?: KnowledgeOptions;
   readonly assistant: {
     /** Undefined = the assistant is switched off and its routes do not exist. */
     readonly model: ModelConfig | undefined;
@@ -196,20 +207,23 @@ const isLocalHost = (host: string): boolean =>
   host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host.endsWith('.localhost');
 
 /** Only http(s) URLs; a key never travels in clear text to a remote host. */
-const checkUrl = (value: string, hasKey: boolean, problems: string[]): void => {
+const checkUrl = (
+  value: string,
+  hasKey: boolean,
+  problems: string[],
+  name = 'ASSISTANT_BASE_URL',
+): void => {
   let url: URL;
   try {
     url = new URL(value);
   } catch {
-    problems.push('ASSISTANT_BASE_URL: must be a URL');
+    problems.push(`${name}: must be a URL`);
     return;
   }
   if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-    problems.push('ASSISTANT_BASE_URL: must start with http:// or https://');
+    problems.push(`${name}: must start with http:// or https://`);
   } else if (hasKey && url.protocol === 'http:' && !isLocalHost(url.hostname)) {
-    problems.push(
-      'ASSISTANT_BASE_URL: an API key requires https (plain http is allowed only for localhost)',
-    );
+    problems.push(`${name}: an API key requires https (plain http is allowed only for localhost)`);
   }
 };
 
@@ -261,6 +275,26 @@ const buildModel = (env: Env, problems: string[]): ModelConfig | undefined => {
     case 'http':
       return need('ASSISTANT_BASE_URL', baseUrl) ? { provider, baseUrl, ...keyOption } : undefined;
   }
+};
+
+const buildDocs = (env: Env, problems: string[]): KnowledgeOptions | undefined => {
+  const { DOCS_EMBEDDING_BASE_URL: baseUrl, DOCS_EMBEDDING_MODEL: model } = env;
+  const apiKey = env.DOCS_EMBEDDING_API_KEY;
+  if (baseUrl === undefined && model === undefined) {
+    if (apiKey !== undefined)
+      problems.push('DOCS_EMBEDDING_API_KEY: needs DOCS_EMBEDDING_BASE_URL');
+    return undefined;
+  }
+  if (baseUrl === undefined || model === undefined) {
+    problems.push('DOCS_EMBEDDING_BASE_URL and DOCS_EMBEDDING_MODEL: set both or neither');
+    return undefined;
+  }
+  checkUrl(baseUrl, apiKey !== undefined, problems, 'DOCS_EMBEDDING_BASE_URL');
+  return {
+    dir: env.DOCS_DIR ?? 'docs',
+    embedding: { baseUrl, model, ...(apiKey === undefined ? {} : { apiKey }) },
+    minScore: env.DOCS_MIN_SCORE ?? DEFAULT_DOCS_MIN_SCORE,
+  };
 };
 
 const buildPublicKeys = (
@@ -338,6 +372,7 @@ export const loadConfig = (env: Readonly<Record<string, string | undefined>>): A
   const jwks = buildJwks(data, problems);
   const riskParams = parseRiskParams(data.RISK_PARAMS, problems);
   const riskVersions = parseRiskVersions(data.RISK_VERSIONS, problems);
+  const docs = buildDocs(data, problems);
   const reviewSetting = data.RISK_REVIEW_FROM ?? 'high';
   const reviewFrom = reviewSetting === 'off' ? undefined : reviewSetting;
   if (problems.length > 0) throw new Error(`Invalid environment: ${problems.join('; ')}`);
@@ -367,6 +402,7 @@ export const loadConfig = (env: Readonly<Record<string, string | undefined>>): A
           },
         }
       : {}),
+    ...(docs === undefined ? {} : { docs }),
     assistant: {
       model,
       options: {
