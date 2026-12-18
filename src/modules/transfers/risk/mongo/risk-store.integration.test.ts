@@ -87,6 +87,7 @@ describe('risk assessments on MongoDB', () => {
     const found = await store.find({ transferId: 't1', limit: 5 });
 
     expect(found.map((a) => a.rulesVersion).sort()).toEqual(['v1', 'v2']);
+    expect((await store.find({ rulesVersion: 'v2', limit: 5 })).map((a) => a.score)).toEqual([70]);
   });
   it('finds by user and bucket, newest first, within the limit', async () => {
     await store.save(assessment('t1', { computedAt: new Date(T) }));

@@ -7,6 +7,7 @@ import { TransferService } from '../../transfer-service.js';
 import { InMemoryRiskStore } from '../memory-store.js';
 import { RiskMonitor } from '../monitor.js';
 import { DEFAULT_RISK_PARAMS, type RiskParams } from '../params.js';
+import { RULES_VERSIONS, type RulesVersion } from '../rules.js';
 import type { RiskAssessment } from '../types.js';
 
 /**
@@ -46,7 +47,8 @@ export interface Labelled {
 
 export interface Simulation {
   readonly labelled: readonly Labelled[];
-  readonly assessments: ReadonlyMap<string, RiskAssessment>;
+  /** By rules version, then payment. Every version saw exactly the same payments. */
+  readonly assessments: ReadonlyMap<RulesVersion, ReadonlyMap<string, RiskAssessment>>;
 }
 
 const MINUTE = 60_000;
@@ -78,6 +80,7 @@ interface Step {
 export const simulate = async (
   seed: number,
   params: RiskParams = DEFAULT_RISK_PARAMS,
+  versions: readonly RulesVersion[] = RULES_VERSIONS,
 ): Promise<Simulation> => {
   const random = generator(seed);
   const int = (lo: number, hi: number): number => lo + Math.floor(random() * (hi - lo + 1));
@@ -106,6 +109,7 @@ export const simulate = async (
     store: risk,
     clock,
     params,
+    versions,
     kycPolicy: POLICY,
   });
   let ids = 0;
@@ -295,9 +299,14 @@ export const simulate = async (
     time.now = step.at;
     await step.run();
   }
-  const assessments = new Map<string, RiskAssessment>();
-  for (const a of await risk.find({ limit: Number.MAX_SAFE_INTEGER }))
-    assessments.set(a.transferId, a);
+  const assessments = new Map<RulesVersion, Map<string, RiskAssessment>>();
+  for (const version of versions) {
+    const ofVersion = new Map<string, RiskAssessment>();
+    for (const a of await risk.find({ rulesVersion: version, limit: Number.MAX_SAFE_INTEGER })) {
+      ofVersion.set(a.transferId, a);
+    }
+    assessments.set(version, ofVersion);
+  }
   return { labelled, assessments };
 };
 
@@ -323,13 +332,14 @@ export interface Report {
 const ratio = (part: number, whole: number): number => (whole === 0 ? 0 : part / whole);
 
 /** "Flagged" means the medium or high bucket. A payment without an assessment counts as not flagged. */
-export const report = (simulation: Simulation): Report => {
+export const report = (simulation: Simulation, version: RulesVersion): Report => {
+  const assessed = simulation.assessments.get(version);
   const byScenario: Record<string, { payments: number; flagged: number }> = {};
   let flagged = 0;
   let fraudPayments = 0;
   let caught = 0;
   for (const item of simulation.labelled) {
-    const isFlagged = (simulation.assessments.get(item.transferId)?.bucket ?? 'low') !== 'low';
+    const isFlagged = (assessed?.get(item.transferId)?.bucket ?? 'low') !== 'low';
     const entry = (byScenario[item.scenario] ??= { payments: 0, flagged: 0 });
     entry.payments += 1;
     if (isFlagged) {

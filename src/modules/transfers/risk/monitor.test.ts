@@ -8,7 +8,7 @@ import { TransferService } from '../transfer-service.js';
 import { InMemoryRiskStore } from './memory-store.js';
 import { RiskMonitor, type RiskOutcome } from './monitor.js';
 import { DEFAULT_RISK_PARAMS } from './params.js';
-import { RULES_VERSION } from './rules.js';
+import { LATEST_RULES_VERSION, type RulesVersion } from './rules.js';
 
 const wallet = (id: string, ownerId: string): AccountRecord => ({
   id,
@@ -36,7 +36,9 @@ let monitor: RiskMonitor;
 let transfers: TransferService;
 let n = 0;
 
-const build = (over: { failStore?: boolean; withPolicy?: boolean } = {}): void => {
+const build = (
+  over: { failStore?: boolean; withPolicy?: boolean; versions?: readonly RulesVersion[] } = {},
+): void => {
   risk = new InMemoryRiskStore();
   outcomes = [];
   monitor = new RiskMonitor({
@@ -49,6 +51,7 @@ const build = (over: { failStore?: boolean; withPolicy?: boolean } = {}): void =
         : risk,
     clock,
     params: DEFAULT_RISK_PARAMS,
+    ...(over.versions === undefined ? {} : { versions: over.versions }),
     ...(over.withPolicy === true ? { kycPolicy: policy } : {}),
     report: (outcome, error) =>
       outcomes.push({ outcome, ...(error === undefined ? {} : { error }) }),
@@ -91,7 +94,7 @@ describe('RiskMonitor', () => {
       currency: 'EUR',
       score: 30,
       bucket: 'medium',
-      rulesVersion: RULES_VERSION,
+      rulesVersion: LATEST_RULES_VERSION,
       computedAt: new Date(time.now),
     });
     expect(stored?.reasons.map((r) => r.code)).toEqual(['new_payee_large']);
@@ -169,6 +172,63 @@ describe('RiskMonitor', () => {
     };
 
     expect(await monitor.assess(refund)).toBeUndefined();
+  });
+  it('runs several rule sets side by side on the same payment, the first one reported', async () => {
+    build({ versions: ['2026-12-v1', '2026-12-v2'] });
+    store.seed(wallet('w-fresh', 'fresh'), 0n, new Date(time.now - 3_600_000));
+
+    const { transfer } = await pay(1_000n, alice, wallet('w-fresh', 'fresh'));
+
+    const found = await risk.find({ transferId: transfer.id, limit: 5 });
+    expect(found.map((a) => [a.rulesVersion, a.score]).sort()).toEqual([
+      ['2026-12-v1', 0],
+      ['2026-12-v2', 15],
+    ]);
+    expect(new Set(found.map((a) => JSON.stringify(a.features))).size).toBe(1);
+    expect(outcomes).toEqual([{ outcome: 'low' }]);
+  });
+  it('reports the bucket of the first rule set listed', async () => {
+    const fresh = wallet('w-fresh', 'fresh');
+    store.seed(fresh, 0n, new Date(time.now - 3_600_000));
+    for (let i = 0; i < 5; i += 1) {
+      time.now += 60_000;
+      await pay(100n); // alice's usual payment is small
+    }
+    time.now += 60_000;
+
+    build({ versions: ['2026-12-v1', '2026-12-v2'] });
+    await pay(5_000n, alice, fresh); // 50 times the usual, six payments within the hour
+    const v1First = outcomes.map((o) => o.outcome);
+    build({ versions: ['2026-12-v2', '2026-12-v1'] });
+    time.now += 60_000;
+    await pay(5_000n, alice, fresh);
+    const v2First = outcomes.map((o) => o.outcome);
+
+    expect(v1First).toEqual(['medium']); // v1 sees no problem with the fresh recipient wallet
+    expect(v2First).toEqual(['high']);
+  });
+  it('fails, and says so, for a payment whose recipient does not exist', async () => {
+    const ghost: TransferRecord = {
+      id: 'g1',
+      ownerId: 'alice',
+      fromAccountId: alice.id,
+      toAccountId: 'w-ghost',
+      amount: money(100n, 'EUR'),
+      status: 'completed',
+      createdAt: new Date(time.now),
+    };
+
+    await expect(monitor.assess(ghost)).rejects.toThrow('recipient w-ghost not found');
+    await monitor.observe(ghost);
+    expect(outcomes.map((o) => o.outcome)).toEqual(['failed']);
+  });
+  it('filters by rules version', async () => {
+    build({ versions: ['2026-12-v1', '2026-12-v2'] });
+    await pay(1_000n);
+
+    expect(
+      (await risk.find({ rulesVersion: '2026-12-v1', limit: 5 })).map((a) => a.rulesVersion),
+    ).toEqual(['2026-12-v1']);
   });
   it('assesses a payment only once per rules version', async () => {
     const { transfer } = await pay(150_000n);

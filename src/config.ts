@@ -7,6 +7,9 @@ import {
   parseRiskParams,
   type KycPolicy,
   type RiskParams,
+  type RulesVersion,
+  isRulesVersion,
+  RULES_VERSIONS,
 } from './modules/transfers/index.js';
 import {
   DEFAULT_ASSISTANT_OPTIONS,
@@ -49,6 +52,8 @@ const envSchema = z.object({
   RISK_MODE: optional(z.enum(['off', 'shadow'])),
   /** Thresholds of the risk rules as JSON; what is missing keeps its default. */
   RISK_PARAMS: optional(z.string().min(1)),
+  /** Rule sets to run side by side, comma separated, newest first is reported (default: all of them). */
+  RISK_VERSIONS: optional(z.string().min(1)),
   ASSISTANT_PROVIDER: optional(z.enum(['disabled', 'openai-compatible', 'anthropic', 'http'])),
   ASSISTANT_MODEL: optional(z.string().min(1)),
   ASSISTANT_BASE_URL: optional(z.string().min(1)),
@@ -97,7 +102,7 @@ export interface AppConfig {
   /** Signs the verification provider's events; missing when no provider is connected (ADR 0025). */
   readonly kycWebhookSecret?: string;
   /** Present only in shadow mode: the thresholds the risk rules use (ADR 0027). */
-  readonly risk?: { readonly params: RiskParams };
+  readonly risk?: { readonly params: RiskParams; readonly versions: readonly RulesVersion[] };
   readonly assistant: {
     /** Undefined = the assistant is switched off and its routes do not exist. */
     readonly model: ModelConfig | undefined;
@@ -132,6 +137,21 @@ const buildLimits = (env: Env): Partial<AgentLimits> => {
 };
 
 /** Settings that contradict each other would make every request fail or the daily budget meaningless. */
+/** `RISK_VERSIONS`: known rule sets, each once; the first one is reported. Default: all, newest first. */
+const parseRiskVersions = (
+  value: string | undefined,
+  problems: string[],
+): readonly RulesVersion[] => {
+  if (value === undefined) return [...RULES_VERSIONS].reverse();
+  const listed = value.split(',').map((v) => v.trim());
+  const known = listed.filter(isRulesVersion);
+  if (known.length !== listed.length) {
+    problems.push(`RISK_VERSIONS: known versions are ${RULES_VERSIONS.join(', ')}`);
+  } else if (new Set(known).size !== known.length) {
+    problems.push('RISK_VERSIONS: a version is listed twice');
+  }
+  return known;
+};
 const buildJwks = (
   data: z.output<typeof envSchema>,
   problems: string[],
@@ -310,6 +330,7 @@ export const loadConfig = (env: Readonly<Record<string, string | undefined>>): A
   const kycPolicy = buildKycPolicy(data, problems);
   const jwks = buildJwks(data, problems);
   const riskParams = parseRiskParams(data.RISK_PARAMS, problems);
+  const riskVersions = parseRiskVersions(data.RISK_VERSIONS, problems);
   if (problems.length > 0) throw new Error(`Invalid environment: ${problems.join('; ')}`);
   return {
     port: data.PORT,
@@ -328,7 +349,9 @@ export const loadConfig = (env: Readonly<Record<string, string | undefined>>): A
     fundsHoldAllowanceMinor: BigInt(data.FUNDS_HOLD_ALLOWANCE_MINOR ?? '0'),
     ...(kycPolicy === undefined ? {} : { kycPolicy }),
     ...(data.KYC_WEBHOOK_SECRET === undefined ? {} : { kycWebhookSecret: data.KYC_WEBHOOK_SECRET }),
-    ...(data.RISK_MODE === 'shadow' ? { risk: { params: riskParams } } : {}),
+    ...(data.RISK_MODE === 'shadow'
+      ? { risk: { params: riskParams, versions: riskVersions } }
+      : {}),
     assistant: {
       model,
       options: {

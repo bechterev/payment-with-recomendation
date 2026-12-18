@@ -60,6 +60,7 @@ export class RiskController {
       ...(query.transferId === undefined ? {} : { transferId: query.transferId }),
       ...(query.userId === undefined ? {} : { userId: query.userId }),
       ...(query.bucket === undefined ? {} : { bucket: query.bucket }),
+      ...(query.rulesVersion === undefined ? {} : { rulesVersion: query.rulesVersion }),
     });
     return { items: found.map(toView) };
   }

@@ -10,13 +10,32 @@ The limits we have (KYC, hold, rate limits) say what is allowed. They do not say
 
 - **Shadow mode.** `RISK_MODE=shadow` (default `off`) looks at every committed payment from a user's wallet and stores an assessment. It reads and writes only its own collection. It changes no payment, no answer, no limit. Top-ups, refunds, reversals and chargebacks are not assessed.
 - **After the payment, outside the money transaction.** `TransferService` calls an optional observer once the payment has committed (not for a replay). Whatever the observer throws is dropped: the money has moved, and the caller gets its answer. The monitor itself never throws and counts its outcome in `risk_assessments_total{outcome="low|medium|high|skipped|failed"}`; failures are also logged with their message.
-- **Rules, not a model.** Ten rules over features computed from the payer's and recipient's history up to that payment: payments in an hour (`velocity_count`), sent in 24 hours (`velocity_amount`), a large first payment to someone (`new_payee_large`), an amount far above the user's median (`amount_outlier`), top-up followed by most of it sent out (`top_up_cash_out`), many different recipients (`fan_out`) or senders (`fan_in`) in 24 hours, payments just under the per-payment limit (`structuring`), a large payment from a new wallet (`new_wallet_large`), a large sum sent back to its sender (`round_trip`). Each has a fixed weight; the score is their sum, capped at 100; `low` below 30, `medium` from 30, `high` from 60. Features and rules are pure functions: the same input gives the same result, and time is the payment's own, never "now".
+- **Rules, not a model.** Rules `2026-12-v1` are ten rules over features computed from the payer's and recipient's history up to that payment: payments in an hour (`velocity_count`), sent in 24 hours (`velocity_amount`), a large first payment to someone (`new_payee_large`), an amount far above the user's median (`amount_outlier`), top-up followed by most of it sent out (`top_up_cash_out`), many different recipients (`fan_out`) or senders (`fan_in`) in 24 hours, payments just under the per-payment limit (`structuring`), a large payment from a new wallet (`new_wallet_large`), a large sum sent back to its sender (`round_trip`). Each has a fixed weight; the score is their sum, capped at 100; `low` below 30, `medium` from 30, `high` from 60. Features and rules are pure functions: the same input gives the same result, and time is the payment's own, never "now".
 - **Thresholds in `RISK_PARAMS`** (JSON, strict, amounts in minor units as strings, one number for every currency; what is missing keeps its default). Weights and the way a score is made are in code under `RULES_VERSION`.
 - **Everything is stored, in MongoDB.** One document per payment and rules version (`risk_assessments`, `_id` = `<transferId>:<rulesVersion>`): the score and bucket, every reason with its weight and the numbers that triggered it, **all** the features the rules saw (money as decimal strings), the rules version and a hash of the thresholds. The first assessment of a (payment, version) stays. A new version runs beside the old one on the same payments, so versions can be compared. Features are stored in full because a later model needs them as inputs, and an explanation needs them as evidence; the chargeback that arrives weeks later can be joined to them by `transferId` to get real labels.
 - **Operators read it** with `GET /operator/risk-assessments?transferId=&userId=&bucket=&limit=` (operator role, newest first, up to 100, 60 requests a minute).
 - **A simulator measures the rules** (`risk/testing/simulator.ts`): a month of 40 ordinary people, two shops and fraud of six kinds, generated from a seed, run through the real transfer service and monitor. `eval.floors.test.ts` prints the table for seed 1 and fails when recall, precision, alert rate or the per-scenario catch rates fall below floors, on three seeds.
 
-## What the simulation says today (rules `2026-12-v1`, seed 1)
+## Versions: v2 adds the recipient
+
+A rule set never changes once it has produced assessments; a change is a new version (`RULES_VERSIONS`). `RISK_VERSIONS` (comma separated, default all, newest first) says which to run side by side: each payment gets one assessment per version, from the same features, and the first version listed is the one counted in the metric. `GET /operator/risk-assessments?rulesVersion=` filters.
+
+`2026-12-v2` is v1 plus `new_payee_wallet` (weight 15): the recipient's wallet is younger than `newPayeeWalletHours` (default 72). Alone it stays below the alert threshold; added to an outlier amount, a fan-in or a fan-out it turns a miss into an alert. It was added after reading the v1 table above, which pointed at the recipient as the missing signal; the simulator was not changed for it.
+
+|                           | v1       | v2       |
+| ------------------------- | -------- | -------- |
+| alert rate                | 4.5%     | 6.1%     |
+| precision                 | 76%      | 82%      |
+| recall                    | 45%      | 66%      |
+| takeover flagged          | 12 of 24 | 21 of 24 |
+| mule collecting flagged   | 2 of 16  | 7 of 16  |
+| mule passing on flagged   | 2 of 12  | 4 of 12  |
+| ordinary payments flagged | 8 of 886 | 8 of 886 |
+| shop payments flagged     | 0 of 45  | 0 of 45  |
+
+The same simulated month (seed 1), the same payments, both versions. `eval.floors.test.ts` keeps v1 at what it did and v2 at what it gained, on three seeds, and fails if v2 stops being better than v1 or becomes noisier on ordinary payments. A caution: the simulator invents its mules as young wallets, so the recipient signal is likely to look better here than on real traffic. Whether real mules are young is exactly what the shadow data should tell.
+
+## What the simulation says (rules `2026-12-v1`, seed 1)
 
 | scenario                             | fraud | payments | flagged                                 |
 | ------------------------------------ | ----- | -------- | --------------------------------------- |
@@ -30,7 +49,7 @@ The limits we have (KYC, hold, rate limits) say what is allowed. They do not say
 | mule passing money on                | yes   | 12       | 2                                       |
 | mule collecting money                | yes   | 16       | 2                                       |
 
-Overall: alert rate 4.5%, precision 76%, recall 45%. The weak spots are real and known: no single weak signal (weights under 30) raises an alert alone, so the first payments of a burst and the many ordinary-looking payments to a mule are mostly missed. The next signals worth adding are on the recipient: how new the recipient's wallet is, and what the recipient does with the money afterwards.
+Overall: alert rate 4.5%, precision 76%, recall 45%. The weak spots are real and known: no single weak signal (weights under 30) raises an alert alone, so the first payments of a burst and the many ordinary-looking payments to a mule are mostly missed. What the recipient does with the money afterwards is still not looked at.
 
 ## Limits
 

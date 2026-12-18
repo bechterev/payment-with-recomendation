@@ -252,9 +252,25 @@ describe('loadConfig', () => {
       expect(loadConfig({ ...env, RISK_MODE: 'off' })).not.toHaveProperty('risk');
       expect(loadConfig({ ...env, RISK_MODE: '' })).not.toHaveProperty('risk');
     });
-    it('runs in the shadow with default thresholds', () => {
-      expect(loadConfig({ ...env, RISK_MODE: 'shadow' }).risk?.params).toEqual(DEFAULT_RISK_PARAMS);
+    it('runs in the shadow with default thresholds and every rule set, newest first', () => {
+      const { risk } = loadConfig({ ...env, RISK_MODE: 'shadow' });
+
+      expect(risk?.params).toEqual(DEFAULT_RISK_PARAMS);
+      expect(risk?.versions).toEqual(['2026-12-v2', '2026-12-v1']);
     });
+    it('reads which rule sets to run, in the order given', () => {
+      const run = (v: string): readonly string[] | undefined =>
+        loadConfig({ ...env, RISK_MODE: 'shadow', RISK_VERSIONS: v }).risk?.versions;
+
+      expect(run('2026-12-v1')).toEqual(['2026-12-v1']);
+      expect(run('2026-12-v1, 2026-12-v2')).toEqual(['2026-12-v1', '2026-12-v2']);
+    });
+    it.each(['2026-12-v9', '2026-12-v1,nope', '2026-12-v1,2026-12-v1', ','])(
+      'refuses the rule sets %j',
+      (value) => {
+        expect(() => loadConfig({ ...env, RISK_VERSIONS: value })).toThrow(/RISK_VERSIONS/);
+      },
+    );
     it('reads thresholds', () => {
       const { risk } = loadConfig({ ...env, RISK_MODE: 'shadow', RISK_PARAMS: '{"fanIn":9}' });
 

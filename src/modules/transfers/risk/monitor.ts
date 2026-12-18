@@ -9,7 +9,7 @@ import type {
 import { pspAccountId } from '../topup-service.js';
 import { computeFeatures } from './features.js';
 import { paramsHash, type RiskParams } from './params.js';
-import { evaluate, RULES_VERSION, snapshotOf } from './rules.js';
+import { evaluate, LATEST_RULES_VERSION, snapshotOf, type RulesVersion } from './rules.js';
 import type { RiskAssessment, RiskAssessmentStore, RiskBucket } from './types.js';
 
 /** How far back the history reads go, in transfers: enough for a day of busy use. */
@@ -25,6 +25,8 @@ export interface RiskMonitorDeps {
   readonly store: RiskAssessmentStore;
   readonly clock: Clock;
   readonly params: RiskParams;
+  /** Rule sets to run side by side on every payment; the first is reported. Default: the latest. */
+  readonly versions?: readonly RulesVersion[];
   /** Only used to know the sender's per-payment limit. */
   readonly kycPolicy?: KycPolicy;
   /** Metrics and logging; given the error when one happened. */
@@ -48,40 +50,48 @@ export class RiskMonitor {
     }
   }
 
-  /** The assessment of a user's payment, stored; undefined for transfers that are not one (top-ups, refunds). */
+  /**
+   * The assessments of a user's payment, stored, one per rule set; undefined for transfers that are
+   * not one (top-ups, refunds). The first is the one that is reported.
+   */
   async assess(transfer: TransferRecord): Promise<RiskAssessment | undefined> {
     if ((transfer.kind ?? 'payment') !== 'payment') return undefined;
     const wallet = await this.deps.accounts.findById(transfer.fromAccountId);
     if (wallet?.kind !== 'wallet') return undefined;
 
-    const [payerHistory, recipientHistory, kycLevel] = await Promise.all([
+    const [payee, payerHistory, recipientHistory, kycLevel] = await Promise.all([
+      this.deps.accounts.findById(transfer.toAccountId),
       this.deps.history.listForAccount(wallet.id, { limit: PAYER_HISTORY }),
       this.deps.history.listForAccount(transfer.toAccountId, { limit: RECIPIENT_HISTORY }),
       this.deps.uow.run((tx) => tx.kyc.level(wallet.ownerId)),
     ]);
+    // The payment went through, so the recipient exists: anything else is a fault, not a skip.
+    if (payee === undefined) throw new Error(`recipient ${transfer.toAccountId} not found`);
     const features = computeFeatures({
       transfer,
       walletCreatedAt: wallet.createdAt,
+      payeeWalletCreatedAt: payee.createdAt,
       payerHistory,
       recipientHistory,
       pspAccountId: pspAccountId(transfer.amount.currency),
       kycLevel,
       perTransferLimitMinor: this.deps.kycPolicy?.[kycLevel].perTransferMinor,
     });
-    const { score, bucket, reasons } = evaluate(features, this.deps.params);
-    const assessment: RiskAssessment = {
-      transferId: transfer.id,
-      userId: wallet.ownerId,
-      currency: transfer.amount.currency,
-      score,
-      bucket,
-      reasons,
-      features: snapshotOf(features),
-      rulesVersion: RULES_VERSION,
-      paramsHash: paramsHash(this.deps.params),
-      computedAt: this.deps.clock.now(),
-    };
-    await this.deps.store.save(assessment);
-    return assessment;
+    const snapshot = snapshotOf(features);
+    const hash = paramsHash(this.deps.params);
+    const assessments = (this.deps.versions ?? [LATEST_RULES_VERSION]).map(
+      (rulesVersion): RiskAssessment => ({
+        transferId: transfer.id,
+        userId: wallet.ownerId,
+        currency: transfer.amount.currency,
+        ...evaluate(features, this.deps.params, rulesVersion),
+        features: snapshot,
+        rulesVersion,
+        paramsHash: hash,
+        computedAt: this.deps.clock.now(),
+      }),
+    );
+    for (const assessment of assessments) await this.deps.store.save(assessment);
+    return assessments[0];
   }
 }

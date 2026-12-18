@@ -28,6 +28,7 @@ const current = (cents = 1_000n, to = 'bob'): TransferRecord => transfer('alice'
 const input = (over: Partial<FeatureInput> & { transfer?: TransferRecord } = {}): FeatureInput => ({
   transfer: current(),
   walletCreatedAt: at(24 * 30),
+  payeeWalletCreatedAt: at(24 * 30),
   payerHistory: [],
   recipientHistory: [],
   pspAccountId: PSP,
@@ -38,11 +39,12 @@ const input = (over: Partial<FeatureInput> & { transfer?: TransferRecord } = {})
 
 describe('computeFeatures', () => {
   it('describes a first payment of a fresh wallet', () => {
-    const f = computeFeatures(input({ walletCreatedAt: at(2) }));
+    const f = computeFeatures(input({ walletCreatedAt: at(2), payeeWalletCreatedAt: at(5) }));
 
     expect(f).toMatchObject({
       amountMinor: 1_000n,
       walletAgeHours: 2,
+      payeeWalletAgeHours: 5,
       newPayee: true,
       countLastHour: 1,
       sumLastDayMinor: 1_000n,
@@ -181,5 +183,6 @@ describe('computeFeatures', () => {
   });
   it('takes the age of a wallet created after the payment as zero', () => {
     expect(computeFeatures(input({ walletCreatedAt: at(-5) })).walletAgeHours).toBe(0);
+    expect(computeFeatures(input({ payeeWalletCreatedAt: at(-5) })).payeeWalletAgeHours).toBe(0);
   });
 });

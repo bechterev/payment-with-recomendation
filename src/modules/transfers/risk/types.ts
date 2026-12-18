@@ -36,6 +36,7 @@ export interface RiskQuery {
   readonly transferId?: string;
   readonly userId?: string;
   readonly bucket?: RiskBucket;
+  readonly rulesVersion?: string;
   readonly limit: number;
 }
 

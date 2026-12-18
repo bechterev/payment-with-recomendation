@@ -14,7 +14,7 @@ describe('parseRiskParams', () => {
   });
   it('overrides only what is given', () => {
     const { params, problems } = parse(
-      '{"largeAmount":"50000","dailyAmount":"250000","minTopUp":"10000","hourlyCount":3,"outlierRatio":8,"cashOutPercent":70,"fanOut":4,"fanIn":6,"nearLimitCount":2,"newWalletHours":48,"mediumFrom":20,"highFrom":50}',
+      '{"largeAmount":"50000","dailyAmount":"250000","minTopUp":"10000","hourlyCount":3,"outlierRatio":8,"cashOutPercent":70,"fanOut":4,"fanIn":6,"nearLimitCount":2,"newWalletHours":48,"newPayeeWalletHours":96,"mediumFrom":20,"highFrom":50}',
     );
 
     expect(problems).toEqual([]);
@@ -29,6 +29,7 @@ describe('parseRiskParams', () => {
       fanIn: 6,
       nearLimitCount: 2,
       newWalletHours: 48,
+      newPayeeWalletHours: 96,
       mediumFrom: 20,
       highFrom: 50,
     });

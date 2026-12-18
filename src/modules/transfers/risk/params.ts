@@ -23,6 +23,8 @@ export interface RiskParams {
   readonly nearLimitCount: number;
   /** A wallet younger than this is "new". */
   readonly newWalletHours: number;
+  /** A recipient's wallet younger than this is "new" (rules v2). */
+  readonly newPayeeWalletHours: number;
   /** Scores from here on are `medium` and `high`. */
   readonly mediumFrom: number;
   readonly highFrom: number;
@@ -39,6 +41,7 @@ export const DEFAULT_RISK_PARAMS: RiskParams = {
   fanIn: 5,
   nearLimitCount: 3,
   newWalletHours: 24,
+  newPayeeWalletHours: 72,
   mediumFrom: 30,
   highFrom: 60,
 };
@@ -57,6 +60,7 @@ const paramsSchema = z
     fanIn: count,
     nearLimitCount: count,
     newWalletHours: count,
+    newPayeeWalletHours: count,
     mediumFrom: z.number().int().min(1).max(100),
     highFrom: z.number().int().min(1).max(100),
   })
@@ -98,6 +102,7 @@ export const parseRiskParams = (json: string | undefined, problems: string[]): R
     fanIn: p.fanIn ?? DEFAULT_RISK_PARAMS.fanIn,
     nearLimitCount: p.nearLimitCount ?? DEFAULT_RISK_PARAMS.nearLimitCount,
     newWalletHours: p.newWalletHours ?? DEFAULT_RISK_PARAMS.newWalletHours,
+    newPayeeWalletHours: p.newPayeeWalletHours ?? DEFAULT_RISK_PARAMS.newPayeeWalletHours,
     mediumFrom: p.mediumFrom ?? DEFAULT_RISK_PARAMS.mediumFrom,
     highFrom: p.highFrom ?? DEFAULT_RISK_PARAMS.highFrom,
   };

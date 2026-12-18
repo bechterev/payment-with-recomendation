@@ -18,6 +18,7 @@ import {
 } from '../tokens.js';
 import { RiskMonitor, type RiskOutcome } from './monitor.js';
 import type { RiskParams } from './params.js';
+import type { RulesVersion } from './rules.js';
 import type { RiskAssessmentStore } from './types.js';
 
 /**
@@ -26,7 +27,7 @@ import type { RiskAssessmentStore } from './types.js';
  */
 @Module({})
 export class RiskModule {
-  static forRoot(params: RiskParams): DynamicModule {
+  static forRoot(params: RiskParams, versions?: readonly RulesVersion[]): DynamicModule {
     return {
       module: RiskModule,
       global: true,
@@ -62,6 +63,7 @@ export class RiskModule {
               store,
               clock: systemClock,
               params,
+              ...(versions === undefined ? {} : { versions }),
               ...(kycPolicy === undefined ? {} : { kycPolicy }),
               report: (outcome: RiskOutcome, error?: unknown) => {
                 counter?.inc({ outcome });

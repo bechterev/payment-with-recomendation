@@ -103,8 +103,28 @@ describe('risk assessments over HTTP', () => {
       expect((byUser.body as { items: unknown[] }).items).toEqual([]);
       expect((limited.body as { items: unknown[] }).items).toHaveLength(1);
     });
+    it('filters by rules version', async () => {
+      await pay('150000', 'k1');
+
+      const latest = await operator(
+        http().get('/operator/risk-assessments?rulesVersion=2026-12-v2'),
+      );
+      const older = await operator(
+        http().get('/operator/risk-assessments?rulesVersion=2026-12-v1'),
+      );
+
+      expect((latest.body as { items: unknown[] }).items).toHaveLength(1);
+      expect((older.body as { items: unknown[] }).items).toEqual([]);
+    });
     it('refuses a bad query', async () => {
-      for (const q of ['bucket=huge', 'limit=0', 'limit=101', 'limit=x', 'other=1']) {
+      for (const q of [
+        'bucket=huge',
+        'rulesVersion=2020-01-v1',
+        'limit=0',
+        'limit=101',
+        'limit=x',
+        'other=1',
+      ]) {
         expect((await operator(http().get(`/operator/risk-assessments?${q}`))).status).toBe(400);
       }
     });

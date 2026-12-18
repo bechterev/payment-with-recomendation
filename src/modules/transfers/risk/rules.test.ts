@@ -1,12 +1,19 @@
 import { describe, expect, it } from 'vitest';
 import type { RiskFeatures } from './features.js';
 import { DEFAULT_RISK_PARAMS, type RiskParams } from './params.js';
-import { evaluate, RULES_VERSION, snapshotOf } from './rules.js';
+import {
+  evaluate,
+  isRulesVersion,
+  LATEST_RULES_VERSION,
+  RULES_VERSIONS,
+  snapshotOf,
+} from './rules.js';
 
 /** Nothing unusual: no rule fires. */
 const calm: RiskFeatures = {
   amountMinor: 1_000n,
   walletAgeHours: 500,
+  payeeWalletAgeHours: 500,
   newPayee: false,
   countLastHour: 1,
   sumLastDayMinor: 1_000n,
@@ -27,6 +34,30 @@ const codes = (f: Partial<RiskFeatures>, p: RiskParams = params): string[] =>
   evaluate({ ...calm, ...f }, p).reasons.map((r) => r.code);
 
 describe('evaluate', () => {
+  it('puts the recipient rule in v2 only: a wallet opened a day ago is new, one of 72 hours is not', () => {
+    const fresh = { ...calm, payeeWalletAgeHours: 71 };
+
+    expect(evaluate(fresh, params, '2026-12-v2').reasons).toEqual([
+      {
+        code: 'new_payee_wallet',
+        weight: 15,
+        evidence: { payeeWalletAgeHours: 71, threshold: 72 },
+      },
+    ]);
+    expect(evaluate(fresh, params, '2026-12-v1').reasons).toEqual([]);
+    expect(evaluate({ ...calm, payeeWalletAgeHours: 72 }, params, '2026-12-v2').reasons).toEqual(
+      [],
+    );
+  });
+  it('uses the latest rules unless told otherwise', () => {
+    expect(evaluate({ ...calm, payeeWalletAgeHours: 1 }, params).score).toBe(15);
+  });
+  it('lets the recipient rule add to others, so a large outlier to a fresh wallet becomes medium', () => {
+    const f = { ...calm, payeeWalletAgeHours: 10, medianPriorMinor: 100n, amountVsMedian: 30 };
+
+    expect(evaluate(f, params, '2026-12-v1').bucket).toBe('low');
+    expect(evaluate(f, params, '2026-12-v2')).toMatchObject({ score: 40, bucket: 'medium' });
+  });
   it('says nothing about an ordinary payment', () => {
     expect(evaluate(calm, params)).toEqual({ score: 0, bucket: 'low', reasons: [] });
   });
@@ -147,8 +178,11 @@ describe('evaluate', () => {
     expect(evaluate(f, { ...params, mediumFrom: 24, highFrom: 26 }).bucket).toBe('medium');
     expect(evaluate(f, { ...params, mediumFrom: 24, highFrom: 25 }).bucket).toBe('high');
   });
-  it('has a version', () => {
-    expect(RULES_VERSION).toMatch(/^\d{4}-\d{2}-v\d+$/);
+  it('knows its versions, and the latest is one of them', () => {
+    for (const v of RULES_VERSIONS) expect(v).toMatch(/^\d{4}-\d{2}-v\d+$/);
+    expect(RULES_VERSIONS).toContain(LATEST_RULES_VERSION);
+    expect(isRulesVersion('2026-12-v1')).toBe(true);
+    expect(isRulesVersion('2026-12-v9')).toBe(false);
   });
 });
 

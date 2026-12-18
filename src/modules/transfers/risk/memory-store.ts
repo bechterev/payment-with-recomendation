@@ -17,7 +17,8 @@ export class InMemoryRiskStore implements RiskAssessmentStore {
           (a) =>
             (query.transferId === undefined || a.transferId === query.transferId) &&
             (query.userId === undefined || a.userId === query.userId) &&
-            (query.bucket === undefined || a.bucket === query.bucket),
+            (query.bucket === undefined || a.bucket === query.bucket) &&
+            (query.rulesVersion === undefined || a.rulesVersion === query.rulesVersion),
         )
         .sort(
           (a, b) =>

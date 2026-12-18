@@ -10,6 +10,8 @@ const MEDIAN_MIN = 5;
 export interface RiskFeatures {
   readonly amountMinor: bigint;
   readonly walletAgeHours: number;
+  /** How old the recipient's wallet is, in whole hours. */
+  readonly payeeWalletAgeHours: number;
   /** Nobody in the fetched history was ever paid by this wallet at this account. */
   readonly newPayee: boolean;
   /** Payments by this wallet in the last hour, this one included. */
@@ -40,6 +42,7 @@ export interface RiskFeatures {
 export interface FeatureInput {
   readonly transfer: TransferRecord;
   readonly walletCreatedAt: Date;
+  readonly payeeWalletCreatedAt: Date;
   /** The payer wallet's transfers, newest first. */
   readonly payerHistory: readonly TransferRecord[];
   /** The recipient wallet's transfers, newest first. */
@@ -106,6 +109,10 @@ export const computeFeatures = (input: FeatureInput): RiskFeatures => {
   return {
     amountMinor: amount,
     walletAgeHours: Math.max(0, Math.floor((at - input.walletCreatedAt.getTime()) / HOUR_MS)),
+    payeeWalletAgeHours: Math.max(
+      0,
+      Math.floor((at - input.payeeWalletCreatedAt.getTime()) / HOUR_MS),
+    ),
     newPayee: !outgoing.some((r) => r.toAccountId === payee),
     countLastHour: outgoing.filter((r) => within(r, HOUR_MS)).length + 1,
     sumLastDayMinor: sentLastDay,

@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { money } from '../../../shared/money.js';
 import { parseAccountNumber } from '../account-number.js';
 import { parseDisplayName } from '../profile.js';
+import { RULES_VERSIONS } from '../risk/rules.js';
 import { decodeCursor } from './history-cursor.js';
 
 /** Amounts travel as strings of minor units: JSON numbers cannot carry int64 safely. */
@@ -103,6 +104,7 @@ export const riskQuerySchema = z.strictObject({
   transferId: accountIdSchema.optional(),
   userId: z.string().min(1).max(64).optional(),
   bucket: z.enum(['low', 'medium', 'high']).optional(),
+  rulesVersion: z.enum(RULES_VERSIONS).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
 });
 export type RiskQuery = z.output<typeof riskQuerySchema>;

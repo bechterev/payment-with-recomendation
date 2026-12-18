@@ -3,10 +3,15 @@ import type { RiskParams } from './params.js';
 import type { RiskBucket, RiskReason, RiskSnapshot } from './types.js';
 
 /**
- * Bump when a rule, a weight or the way a score is made changes: assessments of different versions
- * stay side by side, and the version says which rules produced one.
+ * A rule set never changes once it has produced assessments: a change is a new version, and
+ * assessments of different versions stay side by side, so they can be compared on the same payments.
  */
-export const RULES_VERSION = '2026-12-v1';
+export const RULES_VERSIONS = ['2026-12-v1', '2026-12-v2'] as const;
+export type RulesVersion = (typeof RULES_VERSIONS)[number];
+/** The newest rule set: the one whose bucket is reported when several run together. */
+export const LATEST_RULES_VERSION: RulesVersion = '2026-12-v2';
+export const isRulesVersion = (value: string): value is RulesVersion =>
+  RULES_VERSIONS.some((v) => v === value);
 
 interface Rule {
   readonly code: string;
@@ -17,7 +22,7 @@ interface Rule {
 
 const str = (value: bigint): string => value.toString();
 
-const RULES: readonly Rule[] = [
+const V1_RULES: readonly Rule[] = [
   {
     // Many payments in a short time: a taken-over account, or a script.
     code: 'velocity_count',
@@ -122,6 +127,27 @@ const RULES: readonly Rule[] = [
   },
 ];
 
+/**
+ * v2 adds what the recipient looks like: money going to a wallet that was opened a day or two ago is
+ * how a taken-over account is emptied and how a mule is paid.
+ */
+const V2_RULES: readonly Rule[] = [
+  ...V1_RULES,
+  {
+    code: 'new_payee_wallet',
+    weight: 15,
+    check: (f, p) =>
+      f.payeeWalletAgeHours < p.newPayeeWalletHours
+        ? { payeeWalletAgeHours: f.payeeWalletAgeHours, threshold: p.newPayeeWalletHours }
+        : undefined,
+  },
+];
+
+const RULE_SETS: Readonly<Record<RulesVersion, readonly Rule[]>> = {
+  '2026-12-v1': V1_RULES,
+  '2026-12-v2': V2_RULES,
+};
+
 export interface Evaluation {
   readonly score: number;
   readonly bucket: RiskBucket;
@@ -129,9 +155,13 @@ export interface Evaluation {
 }
 
 /** Pure: the weights of the rules that fired, added up and capped at 100. */
-export const evaluate = (features: RiskFeatures, params: RiskParams): Evaluation => {
+export const evaluate = (
+  features: RiskFeatures,
+  params: RiskParams,
+  version: RulesVersion = LATEST_RULES_VERSION,
+): Evaluation => {
   const reasons: RiskReason[] = [];
-  for (const rule of RULES) {
+  for (const rule of RULE_SETS[version]) {
     const evidence = rule.check(features, params);
     if (evidence !== undefined) reasons.push({ code: rule.code, weight: rule.weight, evidence });
   }
