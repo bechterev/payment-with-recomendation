@@ -24,6 +24,12 @@ were invented on a simulator; real labels can only come from people.
 - Stored in `risk_cases` (unique by payment, index `{status, openedAt}`). Metric
   `risk_cases_opened_total`.
 
+- `GET /operator/risk-cases/stats` shows what the verdicts say about the rules: for each rule, in how many
+  decided cases it was among the reasons and how many of those were confirmed (precision). A case counts for
+  the rules of the assessment that raised it. It reads up to 500 confirmed and 500 dismissed cases. With few
+  decisions the percentages mean little: read `fired` first. This is the step before any model: it shows
+  which rules deserve their weight, and the weights stay human-set.
+
 ## Why one operator, not two
 
 Reversals and KYC upgrades need two operators because they change money or limits. A decision here

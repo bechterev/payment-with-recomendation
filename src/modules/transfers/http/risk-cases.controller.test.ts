@@ -122,4 +122,28 @@ describe('risk review queue over HTTP', () => {
       .send({ decision: 'confirmed', note: 'x' });
     expect(decide.status).toBe(403);
   });
+  it('tells operators how the rules fared in their verdicts', async () => {
+    const paid = (await pay('150000', 'k1')).body as { id: string };
+    expect((await operator(http().get('/operator/risk-cases/stats'))).body).toEqual({
+      decided: 0,
+      confirmed: 0,
+      dismissed: 0,
+      rules: [],
+    });
+    await operator(http().post(`/operator/risk-cases/${paid.id}/decide`)).send({
+      decision: 'confirmed',
+      note: 'fraud',
+    });
+
+    const res = await operator(http().get('/operator/risk-cases/stats'));
+
+    expect(res.body).toMatchObject({
+      decided: 1,
+      confirmed: 1,
+      rules: [{ code: 'new_payee_large', fired: 1, precisionPct: 100 }],
+    });
+    expect((await http().get('/operator/risk-cases/stats').set('x-user-id', 'alice')).status).toBe(
+      403,
+    );
+  });
 });

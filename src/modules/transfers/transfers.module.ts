@@ -19,8 +19,8 @@ import { HistoryService } from './history-service.js';
 import { KycController } from './http/kyc.controller.js';
 import { KycService } from './kyc.js';
 import { RiskCaseService } from './risk/cases.js';
-import { InMemoryRiskCaseStore } from './risk/memory-store.js';
-import type { RiskCaseStore } from './risk/types.js';
+import { InMemoryRiskCaseStore, InMemoryRiskStore } from './risk/memory-store.js';
+import type { RiskAssessmentStore, RiskCaseStore } from './risk/types.js';
 import type {
   AccountRepository,
   KycPolicy,
@@ -34,6 +34,7 @@ import {
   FUNDS_HOLD_ALLOWANCE,
   FUNDS_HOLD_MS,
   KYC_POLICY,
+  RISK_ASSESSMENT_STORE,
   RISK_CASE_STORE,
   RISK_OBSERVER,
   TRANSFER_HISTORY,
@@ -110,9 +111,19 @@ import { TransferService } from './transfer-service.js';
     },
     {
       provide: RiskCaseService,
-      inject: [{ token: RISK_CASE_STORE, optional: true }],
-      useFactory: (store: RiskCaseStore | undefined): RiskCaseService =>
-        new RiskCaseService({ store: store ?? new InMemoryRiskCaseStore(), clock: systemClock }),
+      inject: [
+        { token: RISK_CASE_STORE, optional: true },
+        { token: RISK_ASSESSMENT_STORE, optional: true },
+      ],
+      useFactory: (
+        store: RiskCaseStore | undefined,
+        assessments: RiskAssessmentStore | undefined,
+      ): RiskCaseService =>
+        new RiskCaseService({
+          store: store ?? new InMemoryRiskCaseStore(),
+          clock: systemClock,
+          assessments: assessments ?? new InMemoryRiskStore(),
+        }),
     },
     {
       provide: ReversalRequestService,

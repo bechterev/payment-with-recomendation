@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { Clock } from '../../../shared/clock.js';
 import { RiskCaseDecidedError, RiskCaseNotFoundError } from '../errors.js';
 import { RiskCaseService } from './cases.js';
-import { InMemoryRiskCaseStore } from './memory-store.js';
+import { InMemoryRiskCaseStore, InMemoryRiskStore } from './memory-store.js';
 import type { RiskCase } from './types.js';
 
 const time = { now: Date.parse('2026-12-01T10:00:00.000Z') };
@@ -19,9 +19,11 @@ const open = (id: string, minutes: number): RiskCase => ({
 
 let store: InMemoryRiskCaseStore;
 let service: RiskCaseService;
+let assessments: InMemoryRiskStore;
 beforeEach(async () => {
   store = new InMemoryRiskCaseStore();
-  service = new RiskCaseService({ store, clock });
+  assessments = new InMemoryRiskStore();
+  service = new RiskCaseService({ store, clock, assessments });
   await store.open(open('t-2', 5));
   await store.open(open('t-1', 1));
 });
@@ -81,5 +83,39 @@ describe('RiskCaseService', () => {
   it('keeps the first case of a payment', async () => {
     expect(await store.open({ ...open('t-1', 9), score: 99 })).toBe(false);
     expect((await store.get('t-1'))?.score).toBe(70);
+  });
+  it('reports how the rules fared in the decided cases, using the assessment that raised each', async () => {
+    const reason = { code: 'fan_in', weight: 30, evidence: {} };
+    const base = {
+      userId: 'alice',
+      currency: 'EUR',
+      score: 70,
+      bucket: 'high',
+      features: {},
+      paramsHash: 'h',
+      computedAt: new Date(time.now),
+    } as const;
+    await assessments.save({ ...base, transferId: 't-1', rulesVersion: '2026-12-v1', reasons: [] });
+    await assessments.save({
+      ...base,
+      transferId: 't-1',
+      rulesVersion: '2026-12-v2',
+      reasons: [reason],
+    });
+    await assessments.save({
+      ...base,
+      transferId: 't-2',
+      rulesVersion: '2026-12-v2',
+      reasons: [reason],
+    });
+    await service.decide({ operatorId: 'ops', caseId: 't-1', decision: 'confirmed', note: 'x' });
+    await service.decide({ operatorId: 'ops', caseId: 't-2', decision: 'dismissed', note: 'y' });
+
+    expect(await service.stats()).toEqual({
+      decided: 2,
+      confirmed: 1,
+      dismissed: 1,
+      rules: [{ code: 'fan_in', fired: 2, confirmed: 1, dismissed: 1, precisionPct: 50 }],
+    });
   });
 });

@@ -1,12 +1,44 @@
 import type { Clock } from '../../../shared/clock.js';
 import { RiskCaseDecidedError, RiskCaseNotFoundError } from '../errors.js';
-import type { RiskCase, RiskCaseStatus, RiskCaseStore } from './types.js';
+import { ruleStats, type RuleStats } from './rule-stats.js';
+import type {
+  RiskAssessment,
+  RiskAssessmentStore,
+  RiskCase,
+  RiskCaseStatus,
+  RiskCaseStore,
+} from './types.js';
 
 const LIST_LIMIT = 50;
+const STATS_LIMIT = 500;
 
 /** The review queue: what operators decide about flagged payments (ADR 0028). Moves no money. */
 export class RiskCaseService {
-  constructor(private readonly deps: { readonly store: RiskCaseStore; readonly clock: Clock }) {}
+  constructor(
+    private readonly deps: {
+      readonly store: RiskCaseStore;
+      readonly clock: Clock;
+      readonly assessments: RiskAssessmentStore;
+    },
+  ) {}
+
+  /** How the rules fared in the decided cases, newest verdicts not included beyond the list limit. */
+  async stats(): Promise<RuleStats> {
+    const decided = [
+      ...(await this.deps.store.list('confirmed', STATS_LIMIT)),
+      ...(await this.deps.store.list('dismissed', STATS_LIMIT)),
+    ];
+    const byCase = new Map<string, RiskAssessment>();
+    for (const c of decided) {
+      const [found] = await this.deps.assessments.find({
+        transferId: c.id,
+        rulesVersion: c.rulesVersion,
+        limit: 1,
+      });
+      if (found !== undefined) byCase.set(c.id, found);
+    }
+    return ruleStats(decided, (c) => byCase.get(c.id));
+  }
 
   /** Oldest first: the case that has waited longest comes first. */
   list(status: RiskCaseStatus | undefined): Promise<readonly RiskCase[]> {

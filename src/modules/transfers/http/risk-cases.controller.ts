@@ -17,6 +17,7 @@ import {
 } from '../../../shared/http/auth.guard.js';
 import { RateLimit, RateLimitGuard } from '../../../shared/rate-limit/rate-limit.guard.js';
 import { RiskCaseService } from '../risk/cases.js';
+import type { RuleStats } from '../risk/rule-stats.js';
 import type { RiskCase } from '../risk/types.js';
 import { RATE_RULES } from './rate-rules.js';
 import {
@@ -70,6 +71,14 @@ export class RiskCasesController {
     @Query({ schema: riskCaseListSchema }) query: RiskCaseListQuery,
   ): Promise<{ items: RiskCaseView[] }> {
     return { items: (await this.cases.list(query.status)).map(toView) };
+  }
+
+  /** What the verdicts say about each rule: how often a flag it took part in was right. */
+  @Get('stats')
+  @RequireRole('operator')
+  @RateLimit(RATE_RULES.risk)
+  stats(): Promise<RuleStats> {
+    return this.cases.stats();
   }
 
   @Post(':id/decide')
