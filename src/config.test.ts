@@ -271,6 +271,19 @@ describe('loadConfig', () => {
         expect(() => loadConfig({ ...env, RISK_VERSIONS: value })).toThrow(/RISK_VERSIONS/);
       },
     );
+    it('queues high-risk payments for review unless told otherwise', () => {
+      const from = (v?: string): 'medium' | 'high' | undefined =>
+        loadConfig({
+          ...env,
+          RISK_MODE: 'shadow',
+          ...(v === undefined ? {} : { RISK_REVIEW_FROM: v }),
+        }).risk?.reviewFrom;
+
+      expect(from()).toBe('high');
+      expect(from('medium')).toBe('medium');
+      expect(from('off')).toBeUndefined();
+      expect(() => from('low')).toThrow(/RISK_REVIEW_FROM/);
+    });
     it('reads thresholds', () => {
       const { risk } = loadConfig({ ...env, RISK_MODE: 'shadow', RISK_PARAMS: '{"fanIn":9}' });
 

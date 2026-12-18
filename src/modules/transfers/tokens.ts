@@ -14,6 +14,8 @@ export const KYC_WEBHOOK_SECRET = Symbol('KYC_WEBHOOK_SECRET');
 /** Stored risk assessments (ADR 0027). Provided by the persistence module. */
 export const RISK_ASSESSMENT_STORE = Symbol('RISK_ASSESSMENT_STORE');
 /** Called with each committed payment; present only while risk assessment runs (RISK_MODE=shadow). */
+/** The review queue of flagged payments (ADR 0028). Provided by the persistence module. */
+export const RISK_CASE_STORE = Symbol('RISK_CASE_STORE');
 export const RISK_OBSERVER = Symbol('RISK_OBSERVER');
 export const TRANSFER_HISTORY = Symbol('TRANSFER_HISTORY');
 /** The shared MongoClient provided by MongoPersistenceModule (other modules store their data in the same database). */

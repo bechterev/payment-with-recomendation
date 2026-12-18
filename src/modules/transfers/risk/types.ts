@@ -46,3 +46,41 @@ export interface RiskAssessmentStore {
   /** Newest first. */
   find(query: RiskQuery): Promise<readonly RiskAssessment[]>;
 }
+
+export type RiskCaseStatus = 'open' | 'confirmed' | 'dismissed';
+
+/**
+ * A payment the rules flagged strongly enough for a person to look at (ADR 0028). The id is the
+ * payment's id: one case per payment. A decision is final and never deleted: it is the audit record,
+ * and a label ("this was fraud" / "this was not") for judging the rules later.
+ */
+export interface RiskCase {
+  readonly id: string;
+  readonly userId: string;
+  readonly score: number;
+  readonly bucket: RiskBucket;
+  /** The rule set that raised it. */
+  readonly rulesVersion: string;
+  readonly status: RiskCaseStatus;
+  readonly openedAt: Date;
+  readonly decidedBy?: string;
+  readonly decidedAt?: Date;
+  readonly note?: string;
+}
+
+export interface RiskCaseDecision {
+  readonly status: 'confirmed' | 'dismissed';
+  readonly decidedBy: string;
+  readonly decidedAt: Date;
+  readonly note: string;
+}
+
+export interface RiskCaseStore {
+  /** Keeps the first case of a payment: opening it again changes nothing. Returns whether it was opened now. */
+  open(riskCase: RiskCase): Promise<boolean>;
+  get(id: string): Promise<RiskCase | undefined>;
+  /** Oldest first, so the queue is worked in the order it arrived. */
+  list(status: RiskCaseStatus | undefined, limit: number): Promise<readonly RiskCase[]>;
+  /** Atomically decides a case that is still open. Returns false (changing nothing) otherwise. */
+  decide(id: string, decision: RiskCaseDecision): Promise<boolean>;
+}

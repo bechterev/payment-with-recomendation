@@ -53,6 +53,16 @@ export class KycRequestPendingError extends Error {
     super('this user already has a verification request waiting for a decision');
   }
 }
+export class RiskCaseNotFoundError extends Error {
+  constructor() {
+    super('risk case not found');
+  }
+}
+export class RiskCaseDecidedError extends Error {
+  constructor() {
+    super('this risk case was already decided');
+  }
+}
 export class ReversalRequestNotFoundError extends Error {
   constructor() {
     super('reversal request not found');

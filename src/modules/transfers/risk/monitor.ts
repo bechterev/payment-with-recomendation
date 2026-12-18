@@ -10,7 +10,7 @@ import { pspAccountId } from '../topup-service.js';
 import { computeFeatures } from './features.js';
 import { paramsHash, type RiskParams } from './params.js';
 import { evaluate, LATEST_RULES_VERSION, snapshotOf, type RulesVersion } from './rules.js';
-import type { RiskAssessment, RiskAssessmentStore, RiskBucket } from './types.js';
+import type { RiskAssessment, RiskAssessmentStore, RiskBucket, RiskCaseStore } from './types.js';
 
 /** How far back the history reads go, in transfers: enough for a day of busy use. */
 const PAYER_HISTORY = 200;
@@ -25,6 +25,10 @@ export interface RiskMonitorDeps {
   readonly store: RiskAssessmentStore;
   readonly clock: Clock;
   readonly params: RiskParams;
+  /** Queues flagged payments for a person to look at (ADR 0028); without it no case is opened. */
+  readonly review?: { readonly cases: RiskCaseStore; readonly from: 'medium' | 'high' };
+  /** Called when a payment was queued for review. */
+  readonly caseOpened?: () => void;
   /** Rule sets to run side by side on every payment; the first is reported. Default: the latest. */
   readonly versions?: readonly RulesVersion[];
   /** Only used to know the sender's per-payment limit. */
@@ -92,6 +96,26 @@ export class RiskMonitor {
       }),
     );
     for (const assessment of assessments) await this.deps.store.save(assessment);
-    return assessments[0];
+    const reported = assessments[0];
+    if (reported !== undefined) await this.queue(reported);
+    return reported;
+  }
+
+  /** Opens a case when the reported assessment is strong enough. Opening twice changes nothing. */
+  private async queue(assessment: RiskAssessment): Promise<void> {
+    const { review } = this.deps;
+    if (review === undefined) return;
+    const rank: Record<RiskBucket, number> = { low: 0, medium: 1, high: 2 };
+    if (rank[assessment.bucket] < rank[review.from]) return;
+    const opened = await review.cases.open({
+      id: assessment.transferId,
+      userId: assessment.userId,
+      score: assessment.score,
+      bucket: assessment.bucket,
+      rulesVersion: assessment.rulesVersion,
+      status: 'open',
+      openedAt: assessment.computedAt,
+    });
+    if (opened) this.deps.caseOpened?.();
   }
 }

@@ -1,4 +1,12 @@
-import type { RiskAssessment, RiskAssessmentStore, RiskQuery } from './types.js';
+import type {
+  RiskAssessment,
+  RiskAssessmentStore,
+  RiskCase,
+  RiskCaseDecision,
+  RiskCaseStatus,
+  RiskCaseStore,
+  RiskQuery,
+} from './types.js';
 
 /** Test double and simulator store: the same rules as the Mongo one, in memory. */
 export class InMemoryRiskStore implements RiskAssessmentStore {
@@ -27,5 +35,35 @@ export class InMemoryRiskStore implements RiskAssessmentStore {
         )
         .slice(0, query.limit),
     );
+  }
+}
+
+export class InMemoryRiskCaseStore implements RiskCaseStore {
+  private readonly items = new Map<string, RiskCase>();
+
+  open(riskCase: RiskCase): Promise<boolean> {
+    if (this.items.has(riskCase.id)) return Promise.resolve(false);
+    this.items.set(riskCase.id, riskCase);
+    return Promise.resolve(true);
+  }
+
+  get(id: string): Promise<RiskCase | undefined> {
+    return Promise.resolve(this.items.get(id));
+  }
+
+  list(status: RiskCaseStatus | undefined, limit: number): Promise<readonly RiskCase[]> {
+    return Promise.resolve(
+      [...this.items.values()]
+        .filter((c) => status === undefined || c.status === status)
+        .sort((a, b) => a.openedAt.getTime() - b.openedAt.getTime() || (a.id < b.id ? -1 : 1))
+        .slice(0, limit),
+    );
+  }
+
+  decide(id: string, decision: RiskCaseDecision): Promise<boolean> {
+    const found = this.items.get(id);
+    if (found?.status !== 'open') return Promise.resolve(false);
+    this.items.set(id, { ...found, ...decision });
+    return Promise.resolve(true);
   }
 }

@@ -5,7 +5,7 @@ import type { AccountRecord, KycPolicy, TransferRecord } from '../ports.js';
 import { InMemoryStore } from '../testing/in-memory.js';
 import { pspAccountId, PSP_OWNER } from '../topup-service.js';
 import { TransferService } from '../transfer-service.js';
-import { InMemoryRiskStore } from './memory-store.js';
+import { InMemoryRiskCaseStore, InMemoryRiskStore } from './memory-store.js';
 import { RiskMonitor, type RiskOutcome } from './monitor.js';
 import { DEFAULT_RISK_PARAMS } from './params.js';
 import { LATEST_RULES_VERSION, type RulesVersion } from './rules.js';
@@ -35,9 +35,16 @@ let outcomes: { outcome: RiskOutcome; error?: unknown }[];
 let monitor: RiskMonitor;
 let transfers: TransferService;
 let n = 0;
+let cases: InMemoryRiskCaseStore;
+let opened = 0;
 
 const build = (
-  over: { failStore?: boolean; withPolicy?: boolean; versions?: readonly RulesVersion[] } = {},
+  over: {
+    failStore?: boolean;
+    withPolicy?: boolean;
+    versions?: readonly RulesVersion[];
+    reviewFrom?: 'medium' | 'high';
+  } = {},
 ): void => {
   risk = new InMemoryRiskStore();
   outcomes = [];
@@ -53,6 +60,8 @@ const build = (
     params: DEFAULT_RISK_PARAMS,
     ...(over.versions === undefined ? {} : { versions: over.versions }),
     ...(over.withPolicy === true ? { kycPolicy: policy } : {}),
+    ...(over.reviewFrom === undefined ? {} : { review: { cases, from: over.reviewFrom } }),
+    caseOpened: () => (opened += 1),
     report: (outcome, error) =>
       outcomes.push({ outcome, ...(error === undefined ? {} : { error }) }),
   });
@@ -74,6 +83,8 @@ const pay = (cents: bigint, from = alice, to = bob): ReturnType<TransferService[
 
 beforeEach(() => {
   n = 0;
+  opened = 0;
+  cases = new InMemoryRiskCaseStore();
   time.now = Date.parse('2026-03-01T12:00:00.000Z');
   store = new InMemoryStore();
   store.seed(psp, 0n);
@@ -262,6 +273,61 @@ describe('RiskMonitor', () => {
 
     expect(outcomes).toHaveLength(1);
     expect(store.transferCount()).toBe(1);
+  });
+});
+
+describe('RiskMonitor review queue', () => {
+  it('queues a payment whose bucket reaches the setting, with what raised it', async () => {
+    build({ reviewFrom: 'medium' });
+    const { transfer } = await pay(150_000n);
+
+    expect(await cases.list('open', 10)).toEqual([
+      {
+        id: transfer.id,
+        userId: 'alice',
+        score: 30,
+        bucket: 'medium',
+        rulesVersion: LATEST_RULES_VERSION,
+        status: 'open',
+        openedAt: new Date(time.now),
+      },
+    ]);
+    expect(opened).toBe(1);
+  });
+  it('does not queue a payment below the setting', async () => {
+    build({ reviewFrom: 'high' });
+    await pay(150_000n);
+    await pay(1_000n);
+
+    expect(await cases.list(undefined, 10)).toEqual([]);
+    expect(opened).toBe(0);
+  });
+  it('queues nothing when no setting is given', async () => {
+    build();
+    await pay(150_000n);
+
+    expect(await cases.list(undefined, 10)).toEqual([]);
+  });
+  it('queues a harmless payment on neither setting', async () => {
+    build({ reviewFrom: 'medium' });
+    await pay(1_000n);
+
+    expect(await cases.list(undefined, 10)).toEqual([]);
+  });
+  it('opens one case per payment and counts it once, however often it is observed', async () => {
+    build({ reviewFrom: 'medium' });
+    const { transfer } = await pay(150_000n);
+
+    await monitor.observe(transfer);
+
+    expect(await cases.list(undefined, 10)).toHaveLength(1);
+    expect(opened).toBe(1);
+  });
+  it('decides by the first rule set listed', async () => {
+    build({ reviewFrom: 'medium', versions: ['2026-12-v1', '2026-12-v2'] });
+    await pay(150_000n);
+
+    expect((await cases.list(undefined, 10))[0]?.rulesVersion).toBe('2026-12-v1');
   });
 });
 

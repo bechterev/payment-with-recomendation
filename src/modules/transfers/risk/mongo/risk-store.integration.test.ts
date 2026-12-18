@@ -12,8 +12,8 @@ import { MongoTransferHistoryRepository } from '../../mongo/history-repository.j
 import { MongoAccountRepository } from '../../mongo/account-repository.js';
 import { RiskMonitor } from '../monitor.js';
 import { DEFAULT_RISK_PARAMS } from '../params.js';
-import type { RiskAssessment } from '../types.js';
-import { MongoRiskAssessmentStore } from './risk-store.js';
+import type { RiskAssessment, RiskCase, RiskCaseDecision } from '../types.js';
+import { MongoRiskAssessmentStore, MongoRiskCaseStore } from './risk-store.js';
 
 const uri = process.env['MONGODB_URI'];
 if (!uri) {
@@ -161,5 +161,72 @@ describe('risk assessments on MongoDB', () => {
     expect(found).toMatchObject({ userId: 'alice', score: 30, bucket: 'medium' });
     expect(found?.reasons.map((r) => r.code)).toEqual(['new_payee_large']);
     expect(found?.features).toMatchObject({ newPayee: true, amountMinor: '150000' });
+  });
+});
+
+describe('risk review cases on MongoDB', () => {
+  const open = (id: string, minutes = 0): RiskCase => ({
+    id,
+    userId: 'alice',
+    score: 70,
+    bucket: 'high',
+    rulesVersion: '2026-12-v2',
+    status: 'open',
+    openedAt: new Date(T + minutes * 60_000),
+  });
+  const decision = (
+    by: string,
+    status: RiskCaseDecision['status'] = 'confirmed',
+  ): RiskCaseDecision => ({
+    status,
+    decidedBy: by,
+    decidedAt: new Date(T + 3_600_000),
+    note: `by ${by}`,
+  });
+
+  it('stores a case and reads it back as it was', async () => {
+    const cases = new MongoRiskCaseStore(db);
+
+    expect(await cases.open(open('t1'))).toBe(true);
+
+    expect(await cases.get('t1')).toEqual(open('t1'));
+    expect(await cases.get('nope')).toBeUndefined();
+  });
+  it('keeps one case per payment, also when it is opened twice at once', async () => {
+    const cases = new MongoRiskCaseStore(db);
+
+    const results = await Promise.all([
+      cases.open({ ...open('t1'), score: 60 }),
+      cases.open({ ...open('t1'), score: 90 }),
+    ]);
+
+    expect(results.filter(Boolean)).toHaveLength(1);
+    expect(await cases.list(undefined, 10)).toHaveLength(1);
+  });
+  it('lists the oldest first, by status, within the limit', async () => {
+    const cases = new MongoRiskCaseStore(db);
+    await cases.open(open('late', 10));
+    await cases.open(open('early', 1));
+    await cases.open(open('middle', 5));
+    await cases.decide('middle', decision('ops'));
+
+    expect((await cases.list('open', 10)).map((x) => x.id)).toEqual(['early', 'late']);
+    expect((await cases.list(undefined, 2)).map((x) => x.id)).toEqual(['early', 'middle']);
+    expect((await cases.list('confirmed', 10)).map((x) => x.id)).toEqual(['middle']);
+  });
+  it('decides a case once: of two simultaneous decisions one wins and the record keeps it', async () => {
+    const cases = new MongoRiskCaseStore(db);
+    await cases.open(open('t1'));
+
+    const results = await Promise.all([
+      cases.decide('t1', decision('a', 'confirmed')),
+      cases.decide('t1', decision('b', 'dismissed')),
+    ]);
+
+    expect(results.filter(Boolean)).toHaveLength(1);
+    const stored = await cases.get('t1');
+    expect(stored?.decidedBy).toBe(stored?.status === 'confirmed' ? 'a' : 'b');
+    expect(await cases.decide('t1', decision('c'))).toBe(false);
+    expect(await cases.decide('missing', decision('c'))).toBe(false);
   });
 });

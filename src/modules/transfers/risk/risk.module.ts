@@ -12,6 +12,7 @@ import {
   ACCOUNT_REPOSITORY,
   KYC_POLICY,
   RISK_ASSESSMENT_STORE,
+  RISK_CASE_STORE,
   RISK_OBSERVER,
   TRANSFER_HISTORY,
   UNIT_OF_WORK,
@@ -19,7 +20,7 @@ import {
 import { RiskMonitor, type RiskOutcome } from './monitor.js';
 import type { RiskParams } from './params.js';
 import type { RulesVersion } from './rules.js';
-import type { RiskAssessmentStore } from './types.js';
+import type { RiskAssessmentStore, RiskCaseStore } from './types.js';
 
 /**
  * Switches risk assessment on in the shadow (ADR 0027): every committed payment is looked at and the
@@ -27,7 +28,11 @@ import type { RiskAssessmentStore } from './types.js';
  */
 @Module({})
 export class RiskModule {
-  static forRoot(params: RiskParams, versions?: readonly RulesVersion[]): DynamicModule {
+  static forRoot(
+    params: RiskParams,
+    versions?: readonly RulesVersion[],
+    reviewFrom?: 'medium' | 'high',
+  ): DynamicModule {
     return {
       module: RiskModule,
       global: true,
@@ -39,6 +44,7 @@ export class RiskModule {
             TRANSFER_HISTORY,
             UNIT_OF_WORK,
             RISK_ASSESSMENT_STORE,
+            RISK_CASE_STORE,
             { token: KYC_POLICY, optional: true },
             { token: MetricsRegistry, optional: true },
           ],
@@ -47,6 +53,7 @@ export class RiskModule {
             history: TransferHistoryRepository,
             uow: UnitOfWork,
             store: RiskAssessmentStore,
+            cases: RiskCaseStore,
             kycPolicy: KycPolicy | undefined,
             registry: MetricsRegistry | undefined,
           ): ((transfer: TransferRecord) => Promise<void>) => {
@@ -56,6 +63,11 @@ export class RiskModule {
               'Payments looked at by the risk rules, by outcome (low, medium, high, skipped, failed).',
               ['outcome'],
             );
+            const opened = registry?.counter(
+              'risk_cases_opened_total',
+              'Payments queued for a person to review (ADR 0028).',
+              [],
+            );
             const monitor = new RiskMonitor({
               accounts,
               history,
@@ -63,6 +75,8 @@ export class RiskModule {
               store,
               clock: systemClock,
               params,
+              ...(reviewFrom === undefined ? {} : { review: { cases, from: reviewFrom } }),
+              caseOpened: () => opened?.inc(),
               ...(versions === undefined ? {} : { versions }),
               ...(kycPolicy === undefined ? {} : { kycPolicy }),
               report: (outcome: RiskOutcome, error?: unknown) => {

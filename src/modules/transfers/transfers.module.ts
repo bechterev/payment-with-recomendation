@@ -9,6 +9,7 @@ import { OperatorController, RefundsController } from './http/refunds.controller
 import { ChargebackService, RefundService } from './adjustments.js';
 import { ReversalRequestService } from './reversal-requests.js';
 import { HistoryController } from './http/history.controller.js';
+import { RiskCasesController } from './http/risk-cases.controller.js';
 import { RiskController } from './http/risk.controller.js';
 import { KycWebhookController } from './http/kyc-webhook.controller.js';
 import { WebhooksController } from './http/webhooks.controller.js';
@@ -17,6 +18,9 @@ import { AccountsController } from './http/accounts.controller.js';
 import { HistoryService } from './history-service.js';
 import { KycController } from './http/kyc.controller.js';
 import { KycService } from './kyc.js';
+import { RiskCaseService } from './risk/cases.js';
+import { InMemoryRiskCaseStore } from './risk/memory-store.js';
+import type { RiskCaseStore } from './risk/types.js';
 import type {
   AccountRepository,
   KycPolicy,
@@ -30,6 +34,7 @@ import {
   FUNDS_HOLD_ALLOWANCE,
   FUNDS_HOLD_MS,
   KYC_POLICY,
+  RISK_CASE_STORE,
   RISK_OBSERVER,
   TRANSFER_HISTORY,
   UNIT_OF_WORK,
@@ -47,6 +52,7 @@ import { TransferService } from './transfer-service.js';
     ProfileController,
     KycController,
     RiskController,
+    RiskCasesController,
     AccountsController,
     HistoryController,
     WebhooksController,
@@ -101,6 +107,12 @@ import { TransferService } from './transfer-service.js';
           newId: () => randomUUID(),
           ...(policy === undefined ? {} : { policy }),
         }),
+    },
+    {
+      provide: RiskCaseService,
+      inject: [{ token: RISK_CASE_STORE, optional: true }],
+      useFactory: (store: RiskCaseStore | undefined): RiskCaseService =>
+        new RiskCaseService({ store: store ?? new InMemoryRiskCaseStore(), clock: systemClock }),
     },
     {
       provide: ReversalRequestService,

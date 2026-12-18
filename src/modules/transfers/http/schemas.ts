@@ -109,6 +109,19 @@ export const riskQuerySchema = z.strictObject({
 });
 export type RiskQuery = z.output<typeof riskQuerySchema>;
 
+/** Which review cases to list (ADR 0028). Without a status: the ones still open. */
+export const riskCaseListSchema = z.strictObject({
+  status: z.enum(['open', 'confirmed', 'dismissed']).default('open'),
+});
+export type RiskCaseListQuery = z.output<typeof riskCaseListSchema>;
+
+/** An operator's decision on a flagged payment; the reason is mandatory. */
+export const riskCaseDecisionSchema = z.strictObject({
+  decision: z.enum(['confirmed', 'dismissed']),
+  note: z.string().trim().min(1).max(200),
+});
+export type RiskCaseDecisionBody = z.output<typeof riskCaseDecisionSchema>;
+
 /** An operator asks for a payment to be undone; a different operator decides (ADR 0018). */
 export const reversalRequestSchema = z.strictObject({
   transferId: accountIdSchema,

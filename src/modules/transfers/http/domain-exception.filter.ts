@@ -19,6 +19,8 @@ import {
   ReversalAlreadyRequestedError,
   ReversalRequestDecidedError,
   ReversalRequestNotFoundError,
+  RiskCaseDecidedError,
+  RiskCaseNotFoundError,
   SameOperatorError,
   TransferNotFoundError,
 } from '../errors.js';
@@ -28,6 +30,8 @@ const classify = (error: Error): { status: number; code: string } => {
   if (error instanceof TransferNotFoundError) return { status: 404, code: 'transfer_not_found' };
   if (error instanceof ReversalRequestNotFoundError)
     return { status: 404, code: 'reversal_request_not_found' };
+  if (error instanceof RiskCaseNotFoundError) return { status: 404, code: 'risk_case_not_found' };
+  if (error instanceof RiskCaseDecidedError) return { status: 409, code: 'risk_case_decided' };
   if (error instanceof SameOperatorError) return { status: 403, code: 'same_operator' };
   if (error instanceof ReversalRequestDecidedError)
     return { status: 409, code: 'reversal_request_decided' };
@@ -69,6 +73,8 @@ const classify = (error: Error): { status: number; code: string } => {
   ReversalAlreadyRequestedError,
   ReversalRequestDecidedError,
   ReversalRequestNotFoundError,
+  RiskCaseDecidedError,
+  RiskCaseNotFoundError,
   SameOperatorError,
   TransferNotFoundError,
   LedgerError,

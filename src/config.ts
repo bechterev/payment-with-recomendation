@@ -54,6 +54,8 @@ const envSchema = z.object({
   RISK_PARAMS: optional(z.string().min(1)),
   /** Rule sets to run side by side, comma separated, newest first is reported (default: all of them). */
   RISK_VERSIONS: optional(z.string().min(1)),
+  /** The lowest bucket that queues a payment for review: `high` (default), `medium` or `off` (ADR 0028). */
+  RISK_REVIEW_FROM: optional(z.enum(['off', 'medium', 'high'])),
   ASSISTANT_PROVIDER: optional(z.enum(['disabled', 'openai-compatible', 'anthropic', 'http'])),
   ASSISTANT_MODEL: optional(z.string().min(1)),
   ASSISTANT_BASE_URL: optional(z.string().min(1)),
@@ -102,7 +104,12 @@ export interface AppConfig {
   /** Signs the verification provider's events; missing when no provider is connected (ADR 0025). */
   readonly kycWebhookSecret?: string;
   /** Present only in shadow mode: the thresholds the risk rules use (ADR 0027). */
-  readonly risk?: { readonly params: RiskParams; readonly versions: readonly RulesVersion[] };
+  readonly risk?: {
+    readonly params: RiskParams;
+    readonly versions: readonly RulesVersion[];
+    /** Missing: no review queue. */
+    readonly reviewFrom?: 'medium' | 'high';
+  };
   readonly assistant: {
     /** Undefined = the assistant is switched off and its routes do not exist. */
     readonly model: ModelConfig | undefined;
@@ -331,6 +338,8 @@ export const loadConfig = (env: Readonly<Record<string, string | undefined>>): A
   const jwks = buildJwks(data, problems);
   const riskParams = parseRiskParams(data.RISK_PARAMS, problems);
   const riskVersions = parseRiskVersions(data.RISK_VERSIONS, problems);
+  const reviewSetting = data.RISK_REVIEW_FROM ?? 'high';
+  const reviewFrom = reviewSetting === 'off' ? undefined : reviewSetting;
   if (problems.length > 0) throw new Error(`Invalid environment: ${problems.join('; ')}`);
   return {
     port: data.PORT,
@@ -350,7 +359,13 @@ export const loadConfig = (env: Readonly<Record<string, string | undefined>>): A
     ...(kycPolicy === undefined ? {} : { kycPolicy }),
     ...(data.KYC_WEBHOOK_SECRET === undefined ? {} : { kycWebhookSecret: data.KYC_WEBHOOK_SECRET }),
     ...(data.RISK_MODE === 'shadow'
-      ? { risk: { params: riskParams, versions: riskVersions } }
+      ? {
+          risk: {
+            params: riskParams,
+            versions: riskVersions,
+            ...(reviewFrom === undefined ? {} : { reviewFrom }),
+          },
+        }
       : {}),
     assistant: {
       model,

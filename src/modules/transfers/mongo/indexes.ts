@@ -41,6 +41,8 @@ export const ensureIndexes = async (db: Db): Promise<void> => {
   await c.riskAssessments.createIndex({ userId: 1, computedAt: -1 });
   await c.riskAssessments.createIndex({ transferId: 1 });
   await c.riskAssessments.createIndex({ bucket: 1, computedAt: -1 });
+  // The review queue is worked oldest first, per status (ADR 0028).
+  await c.riskCases.createIndex({ status: 1, openedAt: 1 });
   // History is read per account on either side of a transfer, newest first.
   await c.transfers.createIndex({ fromAccountId: 1, createdAt: -1, _id: -1 });
   await c.transfers.createIndex({ toAccountId: 1, createdAt: -1, _id: -1 });
