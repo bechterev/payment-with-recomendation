@@ -3,6 +3,7 @@ import {
   ACCOUNT_REPOSITORY,
   FUNDS_HOLD_MS,
   KYC_POLICY,
+  KYC_WEBHOOK_SECRET,
   PROFILE_REPOSITORY,
   PSP_WEBHOOK_SECRET,
   TRANSFER_HISTORY,
@@ -18,6 +19,7 @@ import type { KycPolicy } from '../ports.js';
 import type { InMemoryStore } from './in-memory.js';
 
 export const TEST_PSP_SECRET = 'test-secret-0123456789';
+export const TEST_KYC_SECRET = 'test-kyc-secret-0123456789';
 
 @Module({})
 class TestPersistenceModule {}
@@ -25,7 +27,11 @@ class TestPersistenceModule {}
 /** Global module standing in for the Mongo persistence and PSP config modules in HTTP tests. */
 export const persistence = (
   store: InMemoryStore,
-  options: { readonly fundsHoldMs?: number; readonly kycPolicy?: KycPolicy } = {},
+  options: {
+    readonly fundsHoldMs?: number;
+    readonly kycPolicy?: KycPolicy;
+    readonly kycWebhook?: boolean;
+  } = {},
 ): DynamicModule => ({
   module: TestPersistenceModule,
   global: true,
@@ -39,6 +45,9 @@ export const persistence = (
     ...(options.kycPolicy === undefined
       ? []
       : [{ provide: KYC_POLICY, useValue: options.kycPolicy }]),
+    ...(options.kycWebhook === true
+      ? [{ provide: KYC_WEBHOOK_SECRET, useValue: TEST_KYC_SECRET }]
+      : []),
     { provide: AUTHENTICATOR, useValue: headerAuthenticator },
     { provide: RATE_LIMITER, useValue: new InMemoryRateLimiter(systemClock) },
     { provide: MetricsRegistry, useValue: new MetricsRegistry() },
@@ -51,6 +60,7 @@ export const persistence = (
     PSP_WEBHOOK_SECRET,
     FUNDS_HOLD_MS,
     ...(options.kycPolicy === undefined ? [] : [KYC_POLICY]),
+    ...(options.kycWebhook === true ? [KYC_WEBHOOK_SECRET] : []),
     AUTHENTICATOR,
     RATE_LIMITER,
     MetricsRegistry,

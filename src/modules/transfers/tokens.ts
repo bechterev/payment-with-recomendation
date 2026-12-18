@@ -10,6 +10,7 @@ export const FUNDS_HOLD_MS = Symbol('FUNDS_HOLD_MS');
 export const FUNDS_HOLD_ALLOWANCE = Symbol('FUNDS_HOLD_ALLOWANCE');
 /** Limits per KYC level on what a user sends; absent when KYC limits are not configured (ADR 0023). */
 export const KYC_POLICY = Symbol('KYC_POLICY');
+export const KYC_WEBHOOK_SECRET = Symbol('KYC_WEBHOOK_SECRET');
 export const TRANSFER_HISTORY = Symbol('TRANSFER_HISTORY');
 /** The shared MongoClient provided by MongoPersistenceModule (other modules store their data in the same database). */
 export const MONGO_CLIENT = Symbol('MONGO_CLIENT');

@@ -124,6 +124,9 @@ const LIST_LIMIT = 50;
  * away), raising it is a request that a different operator approves (ADR 0024), the same rule as for
  * reversals. Who may call what is decided by the HTTP layer.
  */
+/** The `setBy` of a level that came from the verification provider. */
+export const KYC_PROVIDER = 'provider:kyc';
+
 export class KycService {
   constructor(private readonly deps: KycDeps) {}
 
@@ -216,6 +219,43 @@ export class KycService {
       } as const;
       if (!(await tx.kycRequests.decide(found.id, decision))) throw new KycRequestDecidedError();
       return { ...found, ...decision };
+    });
+  }
+
+  /**
+   * The verification provider says where a user stands (ADR 0025). It is the authority for raising and
+   * lowering, so no second operator is involved. Events can arrive late, twice or out of order: one
+   * that happened before the user's current level was set (by the provider or by an operator) is stale.
+   * A request still pending is overtaken by the event and is rejected in the same transaction, so a
+   * later approval cannot move the level back.
+   */
+  async applyProviderEvent(event: {
+    readonly userId: string;
+    readonly level: KycLevel;
+    readonly occurredAt: Date;
+  }): Promise<{ status: 'applied' | 'stale' }> {
+    if (!isUserId(event.userId)) throw new Error('not a valid user id');
+    return this.deps.uow.run(async (tx) => {
+      const current = await tx.kyc.get(event.userId);
+      if (current !== undefined && current.setAt.getTime() >= event.occurredAt.getTime()) {
+        return { status: 'stale' };
+      }
+      const pending = await tx.kycRequests.pendingForUser(event.userId);
+      if (pending !== undefined) {
+        await tx.kycRequests.decide(pending.id, {
+          status: 'rejected',
+          decidedBy: KYC_PROVIDER,
+          decidedAt: this.deps.clock.now(),
+          note: 'superseded by the verification provider',
+        });
+      }
+      await tx.kyc.set({
+        userId: event.userId,
+        level: event.level,
+        setBy: KYC_PROVIDER,
+        setAt: event.occurredAt,
+      });
+      return { status: 'applied' };
     });
   }
 

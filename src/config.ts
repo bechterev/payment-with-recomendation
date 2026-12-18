@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { MIN_SECRET_LENGTH, type PublicKey } from './shared/auth/jwt.js';
 import { parsePublicKeys } from './shared/auth/keys.js';
+import { parseJwksUrl } from './shared/auth/jwks-fetch.js';
 import { parseKycPolicy, type KycPolicy } from './modules/transfers/index.js';
 import {
   DEFAULT_ASSISTANT_OPTIONS,
@@ -25,6 +26,10 @@ const envSchema = z.object({
   AUTH_JWT_PUBLIC_KEYS: optional(z.string().min(1)),
   /** Secrets that were current before a rotation, comma separated; tokens signed with them still work. */
   AUTH_JWT_PREVIOUS_SECRETS: optional(z.string().min(1)),
+  /** Where the token issuer publishes its ES256 public keys as a JWKS: https, or http on loopback (ADR 0026). */
+  AUTH_JWKS_URL: optional(z.string().min(1).max(2048)),
+  /** How often the published keys are read again (default 3600). A removed key stops working within this time. */
+  AUTH_JWKS_REFRESH_SECONDS: optional(z.coerce.number().int().min(60).max(86_400)),
   AUTH_JWT_ISSUER: optional(z.string().min(1).max(128)),
   AUTH_JWT_AUDIENCE: optional(z.string().min(1).max(128)),
   /** Seconds that money from a provider top-up cannot be spent (0 = no hold). At most 30 days. */
@@ -33,6 +38,8 @@ const envSchema = z.object({
   FUNDS_HOLD_ALLOWANCE_MINOR: optional(z.string().regex(/^\d{1,18}$/)),
   /** Limits per KYC level as JSON (see ADR 0023). Without it nobody is limited. */
   KYC_LIMITS: optional(z.string().min(1)),
+  /** Secret for the verification provider's signed events (ADR 0025). Without it the route does not exist. */
+  KYC_WEBHOOK_SECRET: optional(z.string().min(16)),
   ASSISTANT_PROVIDER: optional(z.enum(['disabled', 'openai-compatible', 'anthropic', 'http'])),
   ASSISTANT_MODEL: optional(z.string().min(1)),
   ASSISTANT_BASE_URL: optional(z.string().min(1)),
@@ -67,6 +74,8 @@ export interface AppConfig {
     readonly publicKeys: readonly PublicKey[];
     /** Secrets from before a rotation: tokens signed with them are still accepted (ADR 0020). */
     readonly previousSecrets: readonly string[];
+    /** The issuer's published keys (ADR 0026); missing when keys come from the environment only. */
+    readonly jwks?: { readonly url: URL; readonly refreshSeconds: number };
     readonly issuer: string;
     readonly audience: string;
   };
@@ -76,6 +85,8 @@ export interface AppConfig {
   readonly fundsHoldAllowanceMinor: bigint;
   /** What each verification level may send; missing when KYC limits are not configured (ADR 0023). */
   readonly kycPolicy?: KycPolicy;
+  /** Signs the verification provider's events; missing when no provider is connected (ADR 0025). */
+  readonly kycWebhookSecret?: string;
   readonly assistant: {
     /** Undefined = the assistant is switched off and its routes do not exist. */
     readonly model: ModelConfig | undefined;
@@ -110,6 +121,25 @@ const buildLimits = (env: Env): Partial<AgentLimits> => {
 };
 
 /** Settings that contradict each other would make every request fail or the daily budget meaningless. */
+const buildJwks = (
+  data: z.output<typeof envSchema>,
+  problems: string[],
+): { readonly url: URL; readonly refreshSeconds: number } | undefined => {
+  if (data.AUTH_JWKS_URL === undefined) {
+    if (data.AUTH_JWKS_REFRESH_SECONDS !== undefined) {
+      problems.push('AUTH_JWKS_REFRESH_SECONDS: needs AUTH_JWKS_URL');
+    }
+    return undefined;
+  }
+  const url = parseJwksUrl(data.AUTH_JWKS_URL);
+  if (url === undefined) {
+    problems.push(
+      'AUTH_JWKS_URL: must be an https URL (http only for localhost), without credentials',
+    );
+    return undefined;
+  }
+  return { url, refreshSeconds: data.AUTH_JWKS_REFRESH_SECONDS ?? 3600 };
+};
 const checkConsistency = (env: Env, limits: Partial<AgentLimits>, problems: string[]): void => {
   const total = limits.maxTotalTokens ?? DEFAULT_LIMITS.maxTotalTokens;
   const output = limits.maxOutputTokens ?? DEFAULT_LIMITS.maxOutputTokens;
@@ -199,9 +229,13 @@ const buildPublicKeys = (
   data: z.output<typeof envSchema>,
   problems: string[],
 ): readonly PublicKey[] => {
-  if (data.AUTH_JWT_SECRET === undefined && data.AUTH_JWT_PUBLIC_KEYS === undefined) {
+  if (
+    data.AUTH_JWT_SECRET === undefined &&
+    data.AUTH_JWT_PUBLIC_KEYS === undefined &&
+    data.AUTH_JWKS_URL === undefined
+  ) {
     problems.push(
-      'AUTH_JWT_SECRET: required unless AUTH_JWT_PUBLIC_KEYS is set (one way to check tokens)',
+      'AUTH_JWT_SECRET: required unless AUTH_JWT_PUBLIC_KEYS or AUTH_JWKS_URL is set (one way to check tokens)',
     );
   }
   return data.AUTH_JWT_PUBLIC_KEYS === undefined
@@ -263,6 +297,7 @@ export const loadConfig = (env: Readonly<Record<string, string | undefined>>): A
   const previousSecrets = buildPreviousSecrets(data, problems);
   const publicKeys = buildPublicKeys(data, problems);
   const kycPolicy = buildKycPolicy(data, problems);
+  const jwks = buildJwks(data, problems);
   if (problems.length > 0) throw new Error(`Invalid environment: ${problems.join('; ')}`);
   return {
     port: data.PORT,
@@ -273,12 +308,14 @@ export const loadConfig = (env: Readonly<Record<string, string | undefined>>): A
       ...(data.AUTH_JWT_SECRET === undefined ? {} : { secret: data.AUTH_JWT_SECRET }),
       publicKeys,
       previousSecrets,
+      ...(jwks === undefined ? {} : { jwks }),
       issuer: data.AUTH_JWT_ISSUER ?? 'payment-ai',
       audience: data.AUTH_JWT_AUDIENCE ?? 'payment-ai',
     },
     fundsHoldSeconds: data.FUNDS_HOLD_SECONDS ?? 0,
     fundsHoldAllowanceMinor: BigInt(data.FUNDS_HOLD_ALLOWANCE_MINOR ?? '0'),
     ...(kycPolicy === undefined ? {} : { kycPolicy }),
+    ...(data.KYC_WEBHOOK_SECRET === undefined ? {} : { kycWebhookSecret: data.KYC_WEBHOOK_SECRET }),
     assistant: {
       model,
       options: {

@@ -197,6 +197,68 @@ describe('loadConfig', () => {
       ).toThrow(/AUTH_JWT_PREVIOUS_SECRETS/);
     });
   });
+  describe('published keys (JWKS)', () => {
+    const env = { MONGODB_URI: 'mongodb://h', PSP_WEBHOOK_SECRET: secret };
+    const url = 'https://issuer.example/.well-known/jwks.json';
+
+    it('is enough on its own to check tokens, and reads every hour by default', () => {
+      const { auth } = loadConfig({ ...env, AUTH_JWKS_URL: url });
+
+      expect(auth.jwks).toEqual({ url: new URL(url), refreshSeconds: 3600 });
+      expect(auth).not.toHaveProperty('secret');
+    });
+    it('is off when not set, also when empty', () => {
+      expect(loadConfig({ ...env, AUTH_JWT_SECRET: jwtSecret }).auth).not.toHaveProperty('jwks');
+      expect(
+        loadConfig({ ...env, AUTH_JWT_SECRET: jwtSecret, AUTH_JWKS_URL: '' }).auth,
+      ).not.toHaveProperty('jwks');
+    });
+    it('reads the refresh period', () => {
+      const { auth } = loadConfig({ ...env, AUTH_JWKS_URL: url, AUTH_JWKS_REFRESH_SECONDS: '600' });
+
+      expect(auth.jwks?.refreshSeconds).toBe(600);
+    });
+    it.each(['59', '86401', 'x', '1.5'])('refuses a refresh period of %s', (value) => {
+      expect(() =>
+        loadConfig({ ...env, AUTH_JWKS_URL: url, AUTH_JWKS_REFRESH_SECONDS: value }),
+      ).toThrow(/AUTH_JWKS_REFRESH_SECONDS/);
+    });
+    it('refuses a refresh period without a URL', () => {
+      expect(() =>
+        loadConfig({ ...env, AUTH_JWT_SECRET: jwtSecret, AUTH_JWKS_REFRESH_SECONDS: '600' }),
+      ).toThrow(/AUTH_JWKS_REFRESH_SECONDS: needs AUTH_JWKS_URL/);
+    });
+    it.each([
+      'http://issuer.example/jwks',
+      'ftp://issuer.example/jwks',
+      'https://u:p@issuer.example/',
+      'nope',
+    ])('refuses the URL %j', (value) => {
+      expect(() =>
+        loadConfig({ ...env, AUTH_JWT_SECRET: jwtSecret, AUTH_JWKS_URL: value }),
+      ).toThrow(/AUTH_JWKS_URL/);
+    });
+  });
+  describe('KYC provider webhook', () => {
+    const env = {
+      MONGODB_URI: 'mongodb://h',
+      PSP_WEBHOOK_SECRET: secret,
+      AUTH_JWT_SECRET: jwtSecret,
+    };
+
+    it('is off without a secret', () => {
+      expect(loadConfig(env)).not.toHaveProperty('kycWebhookSecret');
+      expect(loadConfig({ ...env, KYC_WEBHOOK_SECRET: '' })).not.toHaveProperty('kycWebhookSecret');
+    });
+    it('reads the secret, and wants at least 16 characters', () => {
+      expect(loadConfig({ ...env, KYC_WEBHOOK_SECRET: 'k'.repeat(16) }).kycWebhookSecret).toBe(
+        'k'.repeat(16),
+      );
+      expect(() => loadConfig({ ...env, KYC_WEBHOOK_SECRET: 'k'.repeat(15) })).toThrow(
+        /KYC_WEBHOOK_SECRET/,
+      );
+    });
+  });
   it('requires a token secret of at least 32 characters', () => {
     const env = { MONGODB_URI: 'mongodb://h', PSP_WEBHOOK_SECRET: secret };
 

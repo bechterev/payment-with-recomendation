@@ -1,6 +1,6 @@
 import { createHmac, generateKeyPairSync, sign, type KeyObject } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { signJwt, signJwtEs256, verifyJwt, type JwtRules } from './jwt.js';
+import { signJwt, signJwtEs256, unverifiedKid, verifyJwt, type JwtRules } from './jwt.js';
 
 const SECRET = 'unit-test-secret-0123456789-abcdefghij';
 const NOW = new Date(1_800_000_000_000);
@@ -308,5 +308,28 @@ describe('asymmetric tokens (ES256)', () => {
   it('refuses to sign for a subject or role it would never accept', () => {
     expect(() => signJwtEs256({ ...claims, sub: 'system:psp' }, a.privateKey, 'k1')).toThrow();
     expect(() => signJwtEs256(claims, a.privateKey, 'bad kid!')).toThrow();
+  });
+});
+
+describe('unverifiedKid', () => {
+  const header = (h: unknown): string => `${b64(h)}.${b64({})}.sig`;
+
+  it('names the kid of an ES256 token', () => {
+    expect(unverifiedKid(header({ alg: 'ES256', kid: 'k1' }))).toBe('k1');
+  });
+  it('has none for other algorithms, a missing or invalid kid, or something that is not a token', () => {
+    for (const token of [
+      header({ alg: 'HS256', kid: 'k1' }),
+      header({ alg: 'none', kid: 'k1' }),
+      header({ alg: 'ES256' }),
+      header({ alg: 'ES256', kid: 'bad kid' }),
+      header({ alg: 'ES256', kid: 7 }),
+      header([]),
+      'not-a-token',
+      '',
+      '..',
+    ]) {
+      expect(unverifiedKid(token)).toBeUndefined();
+    }
   });
 });

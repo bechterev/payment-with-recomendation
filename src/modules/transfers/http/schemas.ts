@@ -84,6 +84,20 @@ export const kycRequestSchema = z.strictObject({
 });
 export type KycRequestBody = z.output<typeof kycRequestSchema>;
 
+/** What the verification provider tells us (ADR 0025). `occurredAt` orders events that arrive late. */
+export const kycProviderEventSchema = z
+  .strictObject({
+    id: idempotencyKeySchema,
+    userId: z.string().min(1).max(64),
+    level: z.enum(['none', 'basic', 'full']),
+    occurredAt: z.iso.datetime(),
+  })
+  .transform((event) => ({
+    userId: event.userId,
+    level: event.level,
+    occurredAt: new Date(event.occurredAt),
+  }));
+
 /** An operator asks for a payment to be undone; a different operator decides (ADR 0018). */
 export const reversalRequestSchema = z.strictObject({
   transferId: accountIdSchema,

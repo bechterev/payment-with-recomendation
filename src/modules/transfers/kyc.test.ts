@@ -11,7 +11,7 @@ import {
   SameOperatorError,
 } from './errors.js';
 import { KycLimitError, KycService, parseKycPolicy } from './kyc.js';
-import type { AccountRecord, KycPolicy } from './ports.js';
+import type { AccountRecord, KycLevel, KycPolicy } from './ports.js';
 import { InMemoryStore } from './testing/in-memory.js';
 import { PSP_OWNER, TopUpService } from './topup-service.js';
 import { TransferService } from './transfer-service.js';
@@ -427,5 +427,106 @@ describe('raising a level needs a second operator', () => {
     expect((await kyc.list(undefined)).map((r) => r.id)).toEqual([b.id, a.id]);
     expect((await kyc.list('pending')).map((r) => r.id)).toEqual([b.id]);
     expect((await kyc.list('rejected')).map((r) => r.id)).toEqual([a.id]);
+  });
+});
+
+describe('applyProviderEvent', () => {
+  const at = (ms: number): Date => new Date(now.value + ms);
+  const event = (
+    level: KycLevel,
+    occurredAt = at(0),
+    userId = 'alice',
+  ): { userId: string; level: KycLevel; occurredAt: Date } => ({
+    userId,
+    level,
+    occurredAt,
+  });
+
+  beforeEach(() => {
+    store = new InMemoryStore();
+    build();
+  });
+
+  it('sets the level and records the provider as the source', async () => {
+    expect(await kyc.applyProviderEvent(event('full'))).toEqual({ status: 'applied' });
+
+    const record = await store.uow.run((tx) => tx.kyc.get('alice'));
+    expect(record).toEqual({
+      userId: 'alice',
+      level: 'full',
+      setBy: 'provider:kyc',
+      setAt: at(0),
+    });
+  });
+  it('lowers a level without a second operator', async () => {
+    await kyc.applyProviderEvent(event('full', at(0)));
+    await kyc.applyProviderEvent(event('none', at(1000)));
+
+    expect((await kyc.status('alice')).level).toBe('none');
+  });
+  it('ignores an event older than the current level, however it arrives', async () => {
+    await kyc.applyProviderEvent(event('none', at(1000)));
+
+    expect(await kyc.applyProviderEvent(event('full', at(500)))).toEqual({ status: 'stale' });
+    expect((await kyc.status('alice')).level).toBe('none');
+  });
+  it('ignores a re-delivery of the same event', async () => {
+    await kyc.applyProviderEvent(event('basic', at(0)));
+
+    expect(await kyc.applyProviderEvent(event('basic', at(0)))).toEqual({ status: 'stale' });
+  });
+  it('does not let an old event undo a later operator decision', async () => {
+    await kyc.applyProviderEvent(event('basic', at(0)));
+    const earlier = at(500);
+    now.value += 1000;
+    await kyc.set({ operatorId: 'ops-1', userId: 'alice', level: 'none' });
+
+    expect(await kyc.applyProviderEvent(event('full', earlier))).toEqual({ status: 'stale' });
+    expect((await kyc.status('alice')).level).toBe('none');
+  });
+  it('lets an event that is newer than an operator decision win', async () => {
+    await kyc.set({ operatorId: 'ops-1', userId: 'alice', level: 'none' });
+
+    await kyc.applyProviderEvent(event('basic', at(1000)));
+
+    expect((await kyc.status('alice')).level).toBe('basic');
+  });
+  it('rejects a pending request that the event overtakes, so approving it cannot move the level back', async () => {
+    const asked = await kyc.request({ operatorId: 'ops-1', userId: 'alice', level: 'basic' });
+
+    await kyc.applyProviderEvent(event('full', at(1000)));
+
+    const [stored] = await kyc.list('rejected');
+    expect(stored).toMatchObject({
+      id: asked.id,
+      status: 'rejected',
+      decidedBy: 'provider:kyc',
+      note: 'superseded by the verification provider',
+    });
+    await expect(kyc.approve({ operatorId: 'ops-2', requestId: asked.id })).rejects.toBeInstanceOf(
+      KycRequestDecidedError,
+    );
+    expect((await kyc.status('alice')).level).toBe('full');
+  });
+  it('leaves other users requests alone', async () => {
+    const other = await kyc.request({ operatorId: 'ops-1', userId: 'bob', level: 'basic' });
+
+    await kyc.applyProviderEvent(event('full', at(1000), 'alice'));
+
+    expect(await kyc.list('pending')).toEqual([other]);
+  });
+  it('refuses a user id that cannot belong to a person', async () => {
+    await expect(kyc.applyProviderEvent(event('full', at(0), 'system:psp'))).rejects.toThrow(
+      'not a valid user id',
+    );
+  });
+  it('applies the new level to payments straight away', async () => {
+    store.seed(alice, 10_000n);
+    store.seed(bob, 0n);
+    await expect(pay(100n)).rejects.toBeInstanceOf(KycLimitError);
+
+    await kyc.applyProviderEvent(event('full', at(1000)));
+
+    await expect(pay(100n)).resolves.toBeDefined();
   });
 });

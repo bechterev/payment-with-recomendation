@@ -267,6 +267,10 @@ export class InMemoryStore {
           return Promise.resolve();
         },
         get: (id) => Promise.resolve(s.kycRequests.get(id)),
+        pendingForUser: (userId) =>
+          Promise.resolve(
+            [...s.kycRequests.values()].find((r) => r.userId === userId && r.status === 'pending'),
+          ),
         list: (status, limit) =>
           Promise.resolve(
             [...s.kycRequests.values()]

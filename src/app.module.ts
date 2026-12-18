@@ -17,10 +17,12 @@ import {
 @Module({})
 export class AppModule {
   static register(config: AppConfig): DynamicModule {
+    const { jwks, ...authRules } = config.auth;
+    const jwksOption = jwks === undefined ? {} : { jwks };
     return {
       module: AppModule,
       imports: [
-        AuthModule.forRoot(config.auth, { requireRevocation: true }),
+        AuthModule.forRoot(authRules, { requireRevocation: true, ...jwksOption }),
         RevocationModule,
         ObservabilityModule.forRoot(),
         MongoPersistenceModule.forRoot({ uri: config.mongoUri, dbName: config.mongoDb }),
@@ -29,6 +31,7 @@ export class AppModule {
           config.fundsHoldSeconds,
           config.fundsHoldAllowanceMinor,
           config.kycPolicy,
+          config.kycWebhookSecret,
         ),
         TransfersModule,
         // The assistant (and its routes) exists only when a model is configured.

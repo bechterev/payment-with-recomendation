@@ -143,6 +143,17 @@ export interface Verified {
   readonly iat: number;
 }
 
+/**
+ * The `kid` an ES256 token names, read before the signature is checked. Only used to decide which keys
+ * to load: the token is still verified against keys from our own configuration or the issuer's JWKS.
+ */
+export const unverifiedKid = (token: string): string | undefined => {
+  const header = token.split('.')[0];
+  if (header === undefined || !SEGMENT.test(header)) return undefined;
+  const head = parseObject(header);
+  return head?.['alg'] === 'ES256' && isKid(head['kid']) ? head['kid'] : undefined;
+};
+
 export const verifyJwt = (token: string, rules: JwtRules): Verified | undefined => {
   if (token.length === 0 || token.length > MAX_TOKEN_LENGTH) return undefined;
   const parts = token.split('.');

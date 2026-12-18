@@ -163,6 +163,7 @@ export interface Tx {
     /** Must throw KycRequestPendingError when the user already has a pending request. */
     insert(request: KycRequest): Promise<void>;
     get(id: string): Promise<KycRequest | undefined>;
+    pendingForUser(userId: string): Promise<KycRequest | undefined>;
     /** Newest first. */
     list(status: KycRequestStatus | undefined, limit: number): Promise<readonly KycRequest[]>;
     /** Atomically decides a request that is still pending. Returns false (changing nothing) otherwise. */

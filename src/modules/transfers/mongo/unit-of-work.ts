@@ -209,6 +209,10 @@ const txFor = (c: Collections, session: ClientSession): Tx => ({
       const d = await c.kycRequests.findOne({ _id: id }, { session });
       return d ? toKycRequest(d) : undefined;
     },
+    pendingForUser: async (userId) => {
+      const d = await c.kycRequests.findOne({ userId, status: 'pending' }, { session });
+      return d ? toKycRequest(d) : undefined;
+    },
     list: async (status, limit) => {
       const docs = await c.kycRequests
         .find(status === undefined ? {} : { status }, { session })

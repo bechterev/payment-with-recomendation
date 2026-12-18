@@ -9,6 +9,7 @@ import { OperatorController, RefundsController } from './http/refunds.controller
 import { ChargebackService, RefundService } from './adjustments.js';
 import { ReversalRequestService } from './reversal-requests.js';
 import { HistoryController } from './http/history.controller.js';
+import { KycWebhookController } from './http/kyc-webhook.controller.js';
 import { WebhooksController } from './http/webhooks.controller.js';
 import { AccountService } from './account-service.js';
 import { AccountsController } from './http/accounts.controller.js';
@@ -45,6 +46,7 @@ import { TransferService } from './transfer-service.js';
     AccountsController,
     HistoryController,
     WebhooksController,
+    KycWebhookController,
   ],
   providers: [
     {

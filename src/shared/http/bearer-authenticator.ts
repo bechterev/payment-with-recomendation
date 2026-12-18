@@ -1,5 +1,6 @@
 import type { Request } from 'express';
-import { verifyJwt, type PublicKey } from '../auth/jwt.js';
+import type { JwksKeySource } from '../auth/jwks.js';
+import { unverifiedKid, verifyJwt, type PublicKey } from '../auth/jwt.js';
 import { isRevoked, type RevocationStore } from '../auth/revocation.js';
 import type { Clock } from '../clock.js';
 import type { Authenticator } from './auth.guard.js';
@@ -11,6 +12,8 @@ export interface BearerRules {
   readonly publicKeys?: readonly PublicKey[];
   /** Secrets from before a key rotation: still accepted for verifying, never used for signing. */
   readonly previousSecrets?: readonly string[];
+  /** ES256 keys the issuer publishes as a JWKS (ADR 0026), in addition to `publicKeys`. */
+  readonly keySource?: Pick<JwksKeySource, 'keys'>;
   readonly issuer: string;
   readonly audience: string;
   readonly clock: Clock;
@@ -28,8 +31,15 @@ export const bearerAuthenticator =
     if (typeof header !== 'string') return undefined;
     const token = BEARER.exec(header)?.[1];
     if (token === undefined) return undefined;
-    const { clock, revocations, ...verifyRules } = rules;
-    const verified = verifyJwt(token, { ...verifyRules, now: clock.now() });
+    const { clock, revocations, keySource, ...verifyRules } = rules;
+    // Only an ES256 token names a key to look up; HS256 tokens never cause a request to the issuer.
+    const kid = unverifiedKid(token);
+    const published = keySource === undefined || kid === undefined ? [] : await keySource.keys(kid);
+    const verified = verifyJwt(token, {
+      ...verifyRules,
+      publicKeys: [...(rules.publicKeys ?? []), ...published],
+      now: clock.now(),
+    });
     if (verified === undefined) return undefined;
     // Only a token that is valid in every other way costs a lookup.
     if (revocations !== undefined) {

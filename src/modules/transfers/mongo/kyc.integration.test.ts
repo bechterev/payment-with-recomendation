@@ -186,4 +186,40 @@ describe('raising a level on MongoDB', () => {
     expect((await kyc.list(undefined)).map((r) => r.id)).toEqual([second.id, first.id]);
     expect((await kyc.list('pending')).map((r) => r.id)).toEqual([second.id]);
   });
+  it('applies a provider event, rejects the request it overtakes and ignores a stale event', async () => {
+    const asked = await ask();
+    const later = new Date(now.value + 1000);
+
+    expect(
+      await kyc.applyProviderEvent({ userId: 'alice', level: 'full', occurredAt: later }),
+    ).toEqual({ status: 'applied' });
+
+    expect(await c.kyc.findOne({ _id: 'alice' })).toMatchObject({
+      level: 'full',
+      setBy: 'provider:kyc',
+      setAt: later,
+    });
+    expect(await c.kycRequests.findOne({ _id: asked.id })).toMatchObject({
+      status: 'rejected',
+      decidedBy: 'provider:kyc',
+    });
+    expect(
+      await kyc.applyProviderEvent({ userId: 'alice', level: 'none', occurredAt: later }),
+    ).toEqual({ status: 'stale' });
+    expect((await kyc.status('alice')).level).toBe('full');
+  });
+  it('keeps the newest of events that are applied at the same moment', async () => {
+    const events = [1, 2, 3, 4].map((n) => ({
+      userId: 'alice',
+      level: n % 2 === 0 ? ('basic' as const) : ('full' as const),
+      occurredAt: new Date(now.value + n * 1000),
+    }));
+
+    await Promise.all(events.map((e) => kyc.applyProviderEvent(e)));
+
+    expect(await c.kyc.findOne({ _id: 'alice' })).toMatchObject({
+      level: 'basic',
+      setAt: new Date(now.value + 4000),
+    });
+  });
 });
