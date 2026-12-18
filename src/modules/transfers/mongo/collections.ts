@@ -1,6 +1,7 @@
 import type { Collection, Db } from 'mongodb';
 import type { Currency } from '../../../shared/money.js';
 import type { AccountKind, Direction, TransferStatus } from '../../ledger/index.js';
+import type { RiskBucket } from '../risk/types.js';
 import type { KycLevel, KycRequestStatus, ReversalRequestStatus, TransferKind } from '../ports.js';
 
 export interface AccountDoc {
@@ -79,6 +80,21 @@ export interface KycRequestDoc {
   decidedAt?: Date;
   note?: string;
 }
+/** One risk assessment per payment and rules version (ADR 0027). */
+export interface RiskAssessmentDoc {
+  /** `<transferId>:<rulesVersion>` */
+  _id: string;
+  transferId: string;
+  userId: string;
+  currency: Currency;
+  score: number;
+  bucket: RiskBucket;
+  reasons: { code: string; weight: number; evidence: Record<string, string | number | boolean> }[];
+  features: Record<string, string | number | boolean>;
+  rulesVersion: string;
+  paramsHash: string;
+  computedAt: Date;
+}
 /** What a user sent on one UTC day in one currency; MongoDB deletes it two days after the day ends. */
 export interface KycUsageDoc {
   /** JSON of [userId, currency, day]. */
@@ -97,6 +113,7 @@ export interface Collections {
   readonly kyc: Collection<KycDoc>;
   readonly kycRequests: Collection<KycRequestDoc>;
   readonly kycUsage: Collection<KycUsageDoc>;
+  readonly riskAssessments: Collection<RiskAssessmentDoc>;
 }
 
 export const collectionsOf = (db: Db): Collections => ({
@@ -109,4 +126,5 @@ export const collectionsOf = (db: Db): Collections => ({
   kyc: db.collection<KycDoc>('kyc_levels'),
   kycRequests: db.collection<KycRequestDoc>('kyc_requests'),
   kycUsage: db.collection<KycUsageDoc>('kyc_usage'),
+  riskAssessments: db.collection<RiskAssessmentDoc>('risk_assessments'),
 });

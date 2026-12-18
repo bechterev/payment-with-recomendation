@@ -1,0 +1,165 @@
+import { describe, expect, it } from 'vitest';
+import type { RiskFeatures } from './features.js';
+import { DEFAULT_RISK_PARAMS, type RiskParams } from './params.js';
+import { evaluate, RULES_VERSION, snapshotOf } from './rules.js';
+
+/** Nothing unusual: no rule fires. */
+const calm: RiskFeatures = {
+  amountMinor: 1_000n,
+  walletAgeHours: 500,
+  newPayee: false,
+  countLastHour: 1,
+  sumLastDayMinor: 1_000n,
+  payeesLastDay: 1,
+  priorCount: 10,
+  medianPriorMinor: 1_000n,
+  amountVsMedian: 1,
+  topUpsLastDayMinor: 0n,
+  cashOutPercent: 0,
+  sendersLastDay: 1,
+  nearLimitCount: 0,
+  roundTripSourceMinor: 0n,
+  roundTripPercent: 0,
+  kycLevel: 'basic',
+};
+const params: RiskParams = DEFAULT_RISK_PARAMS;
+const codes = (f: Partial<RiskFeatures>, p: RiskParams = params): string[] =>
+  evaluate({ ...calm, ...f }, p).reasons.map((r) => r.code);
+
+describe('evaluate', () => {
+  it('says nothing about an ordinary payment', () => {
+    expect(evaluate(calm, params)).toEqual({ score: 0, bucket: 'low', reasons: [] });
+  });
+  it.each([
+    ['velocity_count', { countLastHour: 5 }, { countLastHour: 4 }],
+    ['velocity_amount', { sumLastDayMinor: 500_000n }, { sumLastDayMinor: 499_999n }],
+    [
+      'new_payee_large',
+      { newPayee: true, amountMinor: 100_000n },
+      { newPayee: true, amountMinor: 99_999n },
+    ],
+    [
+      'new_payee_large',
+      { newPayee: true, amountMinor: 100_000n },
+      { newPayee: false, amountMinor: 100_000n },
+    ],
+    [
+      'amount_outlier',
+      { medianPriorMinor: 100n, amountVsMedian: 10 },
+      { medianPriorMinor: 100n, amountVsMedian: 9 },
+    ],
+    [
+      'amount_outlier',
+      { medianPriorMinor: 100n, amountVsMedian: 10 },
+      { medianPriorMinor: undefined, amountVsMedian: 10 },
+    ],
+    [
+      'top_up_cash_out',
+      { topUpsLastDayMinor: 20_000n, cashOutPercent: 80 },
+      { topUpsLastDayMinor: 20_000n, cashOutPercent: 79 },
+    ],
+    [
+      'top_up_cash_out',
+      { topUpsLastDayMinor: 20_000n, cashOutPercent: 80 },
+      { topUpsLastDayMinor: 19_999n, cashOutPercent: 80 },
+    ],
+    ['fan_out', { payeesLastDay: 5 }, { payeesLastDay: 4 }],
+    ['fan_in', { sendersLastDay: 5 }, { sendersLastDay: 4 }],
+    ['structuring', { nearLimitCount: 3 }, { nearLimitCount: 2 }],
+    [
+      'new_wallet_large',
+      { walletAgeHours: 23, amountMinor: 100_000n },
+      { walletAgeHours: 24, amountMinor: 100_000n },
+    ],
+    [
+      'new_wallet_large',
+      { walletAgeHours: 23, amountMinor: 100_000n },
+      { walletAgeHours: 23, amountMinor: 99_999n },
+    ],
+    [
+      'round_trip',
+      { roundTripSourceMinor: 100_000n, roundTripPercent: 80 },
+      { roundTripSourceMinor: 100_000n, roundTripPercent: 79 },
+    ],
+    [
+      'round_trip',
+      { roundTripSourceMinor: 100_000n, roundTripPercent: 80 },
+      { roundTripSourceMinor: 99_999n, roundTripPercent: 80 },
+    ],
+  ] as const)('%s fires exactly at its threshold', (code, fires, quiet) => {
+    expect(codes(fires)).toContain(code);
+    expect(codes(quiet)).not.toContain(code);
+  });
+  it('uses the thresholds it is given', () => {
+    const strict: RiskParams = { ...params, hourlyCount: 2, fanIn: 2 };
+
+    expect(codes({ countLastHour: 2, sendersLastDay: 2 }, strict)).toEqual([
+      'velocity_count',
+      'fan_in',
+    ]);
+  });
+  it('adds the weights of the rules that fired and puts the numbers behind each in the reason', () => {
+    const result = evaluate({ ...calm, countLastHour: 7, payeesLastDay: 6 }, params);
+
+    expect(result.score).toBe(50);
+    expect(result.reasons).toEqual([
+      { code: 'velocity_count', weight: 25, evidence: { countLastHour: 7, threshold: 5 } },
+      { code: 'fan_out', weight: 25, evidence: { payeesLastDay: 6, threshold: 5 } },
+    ]);
+  });
+  it('writes money in the evidence as decimal strings', () => {
+    const result = evaluate({ ...calm, newPayee: true, amountMinor: 250_000n }, params);
+
+    expect(result.reasons[0]?.evidence).toEqual({
+      amountMinor: '250000',
+      thresholdMinor: '100000',
+    });
+  });
+  it('caps the score at 100', () => {
+    const everything: Partial<RiskFeatures> = {
+      countLastHour: 9,
+      sumLastDayMinor: 900_000n,
+      newPayee: true,
+      amountMinor: 200_000n,
+      medianPriorMinor: 100n,
+      amountVsMedian: 2000,
+      topUpsLastDayMinor: 900_000n,
+      cashOutPercent: 100,
+      payeesLastDay: 9,
+      sendersLastDay: 9,
+      nearLimitCount: 9,
+      walletAgeHours: 1,
+      roundTripSourceMinor: 200_000n,
+      roundTripPercent: 100,
+    };
+
+    const result = evaluate({ ...calm, ...everything }, params);
+
+    expect(result.reasons).toHaveLength(10);
+    expect(result.score).toBe(100);
+    expect(result.bucket).toBe('high');
+  });
+  it('puts a score exactly on the bucket boundaries: the medium and high thresholds are inclusive', () => {
+    const f: RiskFeatures = { ...calm, countLastHour: 5 }; // one rule, weight 25
+
+    expect(evaluate(f, { ...params, mediumFrom: 26, highFrom: 27 }).bucket).toBe('low');
+    expect(evaluate(f, { ...params, mediumFrom: 25, highFrom: 26 }).bucket).toBe('medium');
+    expect(evaluate(f, { ...params, mediumFrom: 24, highFrom: 26 }).bucket).toBe('medium');
+    expect(evaluate(f, { ...params, mediumFrom: 24, highFrom: 25 }).bucket).toBe('high');
+  });
+  it('has a version', () => {
+    expect(RULES_VERSION).toMatch(/^\d{4}-\d{2}-v\d+$/);
+  });
+});
+
+describe('snapshotOf', () => {
+  it('turns money into strings, keeps the rest, and leaves out what is missing', () => {
+    const snapshot = snapshotOf({ ...calm, medianPriorMinor: undefined });
+
+    expect(snapshot['amountMinor']).toBe('1000');
+    expect(snapshot['newPayee']).toBe(false);
+    expect(snapshot['kycLevel']).toBe('basic');
+    expect(snapshot).not.toHaveProperty('medianPriorMinor');
+    expect(Object.keys(snapshot)).toHaveLength(Object.keys(calm).length - 1);
+  });
+});

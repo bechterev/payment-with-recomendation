@@ -2,7 +2,12 @@ import { z } from 'zod';
 import { MIN_SECRET_LENGTH, type PublicKey } from './shared/auth/jwt.js';
 import { parsePublicKeys } from './shared/auth/keys.js';
 import { parseJwksUrl } from './shared/auth/jwks-fetch.js';
-import { parseKycPolicy, type KycPolicy } from './modules/transfers/index.js';
+import {
+  parseKycPolicy,
+  parseRiskParams,
+  type KycPolicy,
+  type RiskParams,
+} from './modules/transfers/index.js';
 import {
   DEFAULT_ASSISTANT_OPTIONS,
   DEFAULT_LIMITS,
@@ -40,6 +45,10 @@ const envSchema = z.object({
   KYC_LIMITS: optional(z.string().min(1)),
   /** Secret for the verification provider's signed events (ADR 0025). Without it the route does not exist. */
   KYC_WEBHOOK_SECRET: optional(z.string().min(16)),
+  /** `shadow` assesses every payment and stores the result; nothing is blocked (ADR 0027). Default off. */
+  RISK_MODE: optional(z.enum(['off', 'shadow'])),
+  /** Thresholds of the risk rules as JSON; what is missing keeps its default. */
+  RISK_PARAMS: optional(z.string().min(1)),
   ASSISTANT_PROVIDER: optional(z.enum(['disabled', 'openai-compatible', 'anthropic', 'http'])),
   ASSISTANT_MODEL: optional(z.string().min(1)),
   ASSISTANT_BASE_URL: optional(z.string().min(1)),
@@ -87,6 +96,8 @@ export interface AppConfig {
   readonly kycPolicy?: KycPolicy;
   /** Signs the verification provider's events; missing when no provider is connected (ADR 0025). */
   readonly kycWebhookSecret?: string;
+  /** Present only in shadow mode: the thresholds the risk rules use (ADR 0027). */
+  readonly risk?: { readonly params: RiskParams };
   readonly assistant: {
     /** Undefined = the assistant is switched off and its routes do not exist. */
     readonly model: ModelConfig | undefined;
@@ -298,6 +309,7 @@ export const loadConfig = (env: Readonly<Record<string, string | undefined>>): A
   const publicKeys = buildPublicKeys(data, problems);
   const kycPolicy = buildKycPolicy(data, problems);
   const jwks = buildJwks(data, problems);
+  const riskParams = parseRiskParams(data.RISK_PARAMS, problems);
   if (problems.length > 0) throw new Error(`Invalid environment: ${problems.join('; ')}`);
   return {
     port: data.PORT,
@@ -316,6 +328,7 @@ export const loadConfig = (env: Readonly<Record<string, string | undefined>>): A
     fundsHoldAllowanceMinor: BigInt(data.FUNDS_HOLD_ALLOWANCE_MINOR ?? '0'),
     ...(kycPolicy === undefined ? {} : { kycPolicy }),
     ...(data.KYC_WEBHOOK_SECRET === undefined ? {} : { kycWebhookSecret: data.KYC_WEBHOOK_SECRET }),
+    ...(data.RISK_MODE === 'shadow' ? { risk: { params: riskParams } } : {}),
     assistant: {
       model,
       options: {

@@ -43,6 +43,11 @@ export interface TransferDeps {
   readonly holdAllowance?: bigint;
   /** Limits per verification level on what a user sends (missing = no KYC limits), ADR 0023. */
   readonly kyc?: KycPolicy;
+  /**
+   * Told about each payment after it was committed (not about a replay). It cannot change the
+   * payment: whatever it throws is dropped. Used to assess risk in the shadow (ADR 0027).
+   */
+  readonly onCompleted?: (transfer: TransferRecord) => Promise<void>;
 }
 
 const hashRequest = (c: TransferCommand): string =>
@@ -61,12 +66,26 @@ export class TransferService {
   constructor(private readonly deps: TransferDeps) {}
 
   async execute(command: TransferCommand): Promise<TransferResult> {
+    const result = await this.commit(command);
+    if (!result.replayed) await this.announce(result.transfer);
+    return result;
+  }
+
+  private async commit(command: TransferCommand): Promise<TransferResult> {
     try {
       return await this.deps.uow.run((tx) => this.executeIn(tx, command));
     } catch (error) {
       if (!(error instanceof DuplicateIdempotencyKeyError)) throw error;
       // A concurrent request with the same key committed first: run again and replay its result.
       return this.deps.uow.run((tx) => this.executeIn(tx, command));
+    }
+  }
+
+  private async announce(transfer: TransferRecord): Promise<void> {
+    try {
+      await this.deps.onCompleted?.(transfer);
+    } catch {
+      // The money has moved: an observer's failure must not turn that into an error for the caller.
     }
   }
 

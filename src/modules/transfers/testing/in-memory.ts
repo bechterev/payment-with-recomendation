@@ -137,8 +137,8 @@ export class InMemoryStore {
   seedTransfer(transfer: TransferRecord): void {
     this.state.transfers.set(transfer.id, transfer);
   }
-  seed(account: AccountRecord, balance: bigint): void {
-    this.state.accounts.set(account.id, { ...account, balance, createdAt: new Date(0) });
+  seed(account: AccountRecord, balance: bigint, createdAt = new Date(0)): void {
+    this.state.accounts.set(account.id, { ...account, balance, createdAt });
   }
   balance(accountId: string): bigint {
     return this.state.accounts.get(accountId)?.balance ?? 0n;

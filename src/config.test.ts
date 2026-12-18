@@ -1,6 +1,7 @@
 import { generateKeyPair } from './shared/auth/keys.js';
 import { describe, expect, it } from 'vitest';
 import { loadConfig } from './config.js';
+import { DEFAULT_RISK_PARAMS } from './modules/transfers/index.js';
 
 const secret = 'a-long-enough-secret';
 const jwtSecret = 'j'.repeat(40);
@@ -237,6 +238,34 @@ describe('loadConfig', () => {
       expect(() =>
         loadConfig({ ...env, AUTH_JWT_SECRET: jwtSecret, AUTH_JWKS_URL: value }),
       ).toThrow(/AUTH_JWKS_URL/);
+    });
+  });
+  describe('risk assessment', () => {
+    const env = {
+      MONGODB_URI: 'mongodb://h',
+      PSP_WEBHOOK_SECRET: secret,
+      AUTH_JWT_SECRET: jwtSecret,
+    };
+
+    it('is off unless asked for, and its parameters are then not part of the configuration', () => {
+      expect(loadConfig(env)).not.toHaveProperty('risk');
+      expect(loadConfig({ ...env, RISK_MODE: 'off' })).not.toHaveProperty('risk');
+      expect(loadConfig({ ...env, RISK_MODE: '' })).not.toHaveProperty('risk');
+    });
+    it('runs in the shadow with default thresholds', () => {
+      expect(loadConfig({ ...env, RISK_MODE: 'shadow' }).risk?.params).toEqual(DEFAULT_RISK_PARAMS);
+    });
+    it('reads thresholds', () => {
+      const { risk } = loadConfig({ ...env, RISK_MODE: 'shadow', RISK_PARAMS: '{"fanIn":9}' });
+
+      expect(risk?.params).toEqual({ ...DEFAULT_RISK_PARAMS, fanIn: 9 });
+    });
+    it('refuses unknown modes and bad thresholds, whether or not the mode is on', () => {
+      expect(() => loadConfig({ ...env, RISK_MODE: 'block' })).toThrow(/RISK_MODE/);
+      expect(() => loadConfig({ ...env, RISK_PARAMS: '{"typo":1}' })).toThrow(/RISK_PARAMS/);
+      expect(() => loadConfig({ ...env, RISK_MODE: 'shadow', RISK_PARAMS: 'nope' })).toThrow(
+        /RISK_PARAMS: not valid JSON/,
+      );
     });
   });
   describe('KYC provider webhook', () => {

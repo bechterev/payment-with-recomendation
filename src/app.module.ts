@@ -11,6 +11,7 @@ import {
 import {
   MongoPersistenceModule,
   PspConfigModule,
+  RiskModule,
   TransfersModule,
 } from './modules/transfers/index.js';
 
@@ -34,6 +35,8 @@ export class AppModule {
           config.kycWebhookSecret,
         ),
         TransfersModule,
+        // Risk assessment in the shadow: only when asked for (ADR 0027).
+        ...(config.risk === undefined ? [] : [RiskModule.forRoot(config.risk.params)]),
         // The assistant (and its routes) exists only when a model is configured.
         ...(config.assistant.model === undefined
           ? []

@@ -37,6 +37,10 @@ export const ensureIndexes = async (db: Db): Promise<void> => {
   );
   await c.kycRequests.createIndex({ status: 1, createdAt: -1 });
   await c.kycUsage.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }, undefined);
+  // Risk assessments are read per user, per payment and per bucket, newest first (ADR 0027).
+  await c.riskAssessments.createIndex({ userId: 1, computedAt: -1 });
+  await c.riskAssessments.createIndex({ transferId: 1 });
+  await c.riskAssessments.createIndex({ bucket: 1, computedAt: -1 });
   // History is read per account on either side of a transfer, newest first.
   await c.transfers.createIndex({ fromAccountId: 1, createdAt: -1, _id: -1 });
   await c.transfers.createIndex({ toAccountId: 1, createdAt: -1, _id: -1 });

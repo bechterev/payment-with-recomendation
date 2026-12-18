@@ -14,12 +14,14 @@ import {
   ACCOUNT_REPOSITORY,
   MONGO_CLIENT,
   PROFILE_REPOSITORY,
+  RISK_ASSESSMENT_STORE,
   TRANSFER_HISTORY,
   UNIT_OF_WORK,
 } from '../tokens.js';
 import { MongoAccountRepository } from './account-repository.js';
 import { backfillAccountNumbers } from './account-numbers.js';
 import { createMongoClient } from './client.js';
+import { MongoRiskAssessmentStore } from '../risk/mongo/risk-store.js';
 import { MongoProfileRepository } from './profile-repository.js';
 import { MongoTransferHistoryRepository } from './history-repository.js';
 import { ensureIndexes } from './indexes.js';
@@ -90,6 +92,12 @@ export class MongoPersistenceModule implements OnApplicationShutdown {
             new MongoTransferHistoryRepository(client.db(options.dbName)),
         },
         {
+          provide: RISK_ASSESSMENT_STORE,
+          inject: [MONGO_CLIENT],
+          useFactory: (client: MongoClient): MongoRiskAssessmentStore =>
+            new MongoRiskAssessmentStore(client.db(options.dbName)),
+        },
+        {
           provide: UNIT_OF_WORK,
           inject: [MONGO_CLIENT],
           useFactory: (client: MongoClient): MongoUnitOfWork =>
@@ -100,6 +108,7 @@ export class MongoPersistenceModule implements OnApplicationShutdown {
         UNIT_OF_WORK,
         ACCOUNT_REPOSITORY,
         TRANSFER_HISTORY,
+        RISK_ASSESSMENT_STORE,
         PROFILE_REPOSITORY,
         READINESS_CHECK,
         RATE_LIMITER,

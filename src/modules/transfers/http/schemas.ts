@@ -98,6 +98,15 @@ export const kycProviderEventSchema = z
     occurredAt: new Date(event.occurredAt),
   }));
 
+/** Which risk assessments an operator wants to see (ADR 0027). */
+export const riskQuerySchema = z.strictObject({
+  transferId: accountIdSchema.optional(),
+  userId: z.string().min(1).max(64).optional(),
+  bucket: z.enum(['low', 'medium', 'high']).optional(),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+});
+export type RiskQuery = z.output<typeof riskQuerySchema>;
+
 /** An operator asks for a payment to be undone; a different operator decides (ADR 0018). */
 export const reversalRequestSchema = z.strictObject({
   transferId: accountIdSchema,

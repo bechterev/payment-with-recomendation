@@ -1,0 +1,44 @@
+# ADR 0027: Risk assessment of payments, in the shadow, stored for review
+
+Status: accepted. First step towards fraud detection; nothing is blocked yet.
+
+## Problem
+
+The limits we have (KYC, hold, rate limits) say what is allowed. They do not say what looks wrong. Before any payment is held or refused for looking suspicious we need to know, on real traffic and without risk to it, what the rules would say, why, and how often they would be right. A rule that stops real payments before that is known costs customers; a rule nobody can explain costs operators.
+
+## Decision
+
+- **Shadow mode.** `RISK_MODE=shadow` (default `off`) looks at every committed payment from a user's wallet and stores an assessment. It reads and writes only its own collection. It changes no payment, no answer, no limit. Top-ups, refunds, reversals and chargebacks are not assessed.
+- **After the payment, outside the money transaction.** `TransferService` calls an optional observer once the payment has committed (not for a replay). Whatever the observer throws is dropped: the money has moved, and the caller gets its answer. The monitor itself never throws and counts its outcome in `risk_assessments_total{outcome="low|medium|high|skipped|failed"}`; failures are also logged with their message.
+- **Rules, not a model.** Ten rules over features computed from the payer's and recipient's history up to that payment: payments in an hour (`velocity_count`), sent in 24 hours (`velocity_amount`), a large first payment to someone (`new_payee_large`), an amount far above the user's median (`amount_outlier`), top-up followed by most of it sent out (`top_up_cash_out`), many different recipients (`fan_out`) or senders (`fan_in`) in 24 hours, payments just under the per-payment limit (`structuring`), a large payment from a new wallet (`new_wallet_large`), a large sum sent back to its sender (`round_trip`). Each has a fixed weight; the score is their sum, capped at 100; `low` below 30, `medium` from 30, `high` from 60. Features and rules are pure functions: the same input gives the same result, and time is the payment's own, never "now".
+- **Thresholds in `RISK_PARAMS`** (JSON, strict, amounts in minor units as strings, one number for every currency; what is missing keeps its default). Weights and the way a score is made are in code under `RULES_VERSION`.
+- **Everything is stored, in MongoDB.** One document per payment and rules version (`risk_assessments`, `_id` = `<transferId>:<rulesVersion>`): the score and bucket, every reason with its weight and the numbers that triggered it, **all** the features the rules saw (money as decimal strings), the rules version and a hash of the thresholds. The first assessment of a (payment, version) stays. A new version runs beside the old one on the same payments, so versions can be compared. Features are stored in full because a later model needs them as inputs, and an explanation needs them as evidence; the chargeback that arrives weeks later can be joined to them by `transferId` to get real labels.
+- **Operators read it** with `GET /operator/risk-assessments?transferId=&userId=&bucket=&limit=` (operator role, newest first, up to 100, 60 requests a minute).
+- **A simulator measures the rules** (`risk/testing/simulator.ts`): a month of 40 ordinary people, two shops and fraud of six kinds, generated from a seed, run through the real transfer service and monitor. `eval.floors.test.ts` prints the table for seed 1 and fails when recall, precision, alert rate or the per-scenario catch rates fall below floors, on three seeds.
+
+## What the simulation says today (rules `2026-12-v1`, seed 1)
+
+| scenario                             | fraud | payments | flagged                                 |
+| ------------------------------------ | ----- | -------- | --------------------------------------- |
+| normal                               | no    | 886      | 8 (0.9%)                                |
+| merchant (many customers in a day)   | no    | 45       | 0                                       |
+| big purchase (large, to someone new) | no    | 3        | 3 (always flagged: a known false alarm) |
+| card cash-out                        | yes   | 4        | 4                                       |
+| round trip                           | yes   | 6        | 6                                       |
+| takeover (burst to new accounts)     | yes   | 24       | 12                                      |
+| structuring                          | yes   | 15       | 9                                       |
+| mule passing money on                | yes   | 12       | 2                                       |
+| mule collecting money                | yes   | 16       | 2                                       |
+
+Overall: alert rate 4.5%, precision 76%, recall 45%. The weak spots are real and known: no single weak signal (weights under 30) raises an alert alone, so the first payments of a burst and the many ordinary-looking payments to a mule are mostly missed. The next signals worth adding are on the recipient: how new the recipient's wallet is, and what the recipient does with the money afterwards.
+
+## Limits
+
+- **Invented fraud.** The simulator measures that the rules do what we meant, not what criminals do. Real numbers need the shadow mode on real traffic and the chargebacks that come back as labels.
+- **No device, IP, location or behaviour data.** Only the ledger. In real systems those are the strongest signals.
+- **History window.** The last 200 transfers of the payer and 100 of the recipient. A very busy wallet sees less than a day; features undercount rather than overcount.
+- **Latency.** The assessment runs before the payment's answer is sent (three reads and one write). It is not asynchronous yet; a queue is the way if it ever costs too much. A slow database slows payments while this is on.
+- **Gaps.** A failed assessment leaves no record (counted as `failed`); analysis must cope with missing ones.
+- **One number for every currency**, as with KYC limits.
+- **No retention rule.** Assessments are a financial trace and are kept; the period is a decision for whoever owns the data.
+- **Advisory only.** Nothing reads an assessment to decide. Acting on it (a hold, a review queue with the two-operator rule) is a later, separate decision.

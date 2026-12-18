@@ -9,6 +9,7 @@ import { OperatorController, RefundsController } from './http/refunds.controller
 import { ChargebackService, RefundService } from './adjustments.js';
 import { ReversalRequestService } from './reversal-requests.js';
 import { HistoryController } from './http/history.controller.js';
+import { RiskController } from './http/risk.controller.js';
 import { KycWebhookController } from './http/kyc-webhook.controller.js';
 import { WebhooksController } from './http/webhooks.controller.js';
 import { AccountService } from './account-service.js';
@@ -20,6 +21,7 @@ import type {
   AccountRepository,
   KycPolicy,
   TransferHistoryRepository,
+  TransferRecord,
   UnitOfWork,
 } from './ports.js';
 import {
@@ -28,6 +30,7 @@ import {
   FUNDS_HOLD_ALLOWANCE,
   FUNDS_HOLD_MS,
   KYC_POLICY,
+  RISK_OBSERVER,
   TRANSFER_HISTORY,
   UNIT_OF_WORK,
 } from './tokens.js';
@@ -43,6 +46,7 @@ import { TransferService } from './transfer-service.js';
     OperatorController,
     ProfileController,
     KycController,
+    RiskController,
     AccountsController,
     HistoryController,
     WebhooksController,
@@ -56,12 +60,14 @@ import { TransferService } from './transfer-service.js';
         { token: FUNDS_HOLD_MS, optional: true },
         { token: FUNDS_HOLD_ALLOWANCE, optional: true },
         { token: KYC_POLICY, optional: true },
+        { token: RISK_OBSERVER, optional: true },
       ],
       useFactory: (
         uow: UnitOfWork,
         holdMs: number | undefined,
         holdAllowance: bigint | undefined,
         kyc: KycPolicy | undefined,
+        risk: ((transfer: TransferRecord) => Promise<void>) | undefined,
       ): TransferService =>
         new TransferService({
           uow,
@@ -70,6 +76,7 @@ import { TransferService } from './transfer-service.js';
           ...(holdMs === undefined ? {} : { holdMs }),
           ...(holdAllowance === undefined ? {} : { holdAllowance }),
           ...(kyc === undefined ? {} : { kyc }),
+          ...(risk === undefined ? {} : { onCompleted: risk }),
         }),
     },
     {

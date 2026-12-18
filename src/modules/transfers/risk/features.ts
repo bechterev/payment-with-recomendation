@@ -1,0 +1,124 @@
+import type { KycLevel, TransferRecord } from '../ports.js';
+
+const HOUR_MS = 3_600_000;
+const DAY_MS = 24 * HOUR_MS;
+/** How many of the user's earlier payments set their "usual" amount. */
+const MEDIAN_WINDOW = 30;
+const MEDIAN_MIN = 5;
+
+/** What the rules look at. Everything is computed from data that existed when the payment was made. */
+export interface RiskFeatures {
+  readonly amountMinor: bigint;
+  readonly walletAgeHours: number;
+  /** Nobody in the fetched history was ever paid by this wallet at this account. */
+  readonly newPayee: boolean;
+  /** Payments by this wallet in the last hour, this one included. */
+  readonly countLastHour: number;
+  /** Sent in the last 24 hours, this payment included. */
+  readonly sumLastDayMinor: bigint;
+  readonly payeesLastDay: number;
+  /** How many earlier payments the "usual" amount rests on (at most 30). */
+  readonly priorCount: number;
+  /** The median earlier payment; missing until there are 5. */
+  readonly medianPriorMinor: bigint | undefined;
+  /** This payment divided by the median, rounded down; 0 while there is no median. */
+  readonly amountVsMedian: number;
+  readonly topUpsLastDayMinor: bigint;
+  /** What was sent in 24 hours as a percent of what was topped up (capped at 10000). */
+  readonly cashOutPercent: number;
+  /** Different senders that paid the recipient in 24 hours, this one included. */
+  readonly sendersLastDay: number;
+  /** Payments in 24 hours within 10% under the per-payment limit. */
+  readonly nearLimitCount: number;
+  /** What the recipient sent this wallet in the last 24 hours (the latest such payment), or 0. */
+  readonly roundTripSourceMinor: bigint;
+  /** This payment as a percent of that (capped at 10000). */
+  readonly roundTripPercent: number;
+  readonly kycLevel: KycLevel;
+}
+
+export interface FeatureInput {
+  readonly transfer: TransferRecord;
+  readonly walletCreatedAt: Date;
+  /** The payer wallet's transfers, newest first. */
+  readonly payerHistory: readonly TransferRecord[];
+  /** The recipient wallet's transfers, newest first. */
+  readonly recipientHistory: readonly TransferRecord[];
+  /** The provider's account for this currency: what comes from it is a top-up. */
+  readonly pspAccountId: string;
+  readonly kycLevel: KycLevel;
+  /** The sender's per-payment limit at their level, if there is one. */
+  readonly perTransferLimitMinor: bigint | undefined;
+}
+
+const cap = (value: bigint): number => Number(value > 10_000n ? 10_000n : value);
+
+const median = (amounts: readonly bigint[]): bigint | undefined => {
+  if (amounts.length < MEDIAN_MIN) return undefined;
+  const sorted = [...amounts].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  return sorted[Math.floor(sorted.length / 2)];
+};
+
+/** Pure: the same input always gives the same features. Time is the payment's own, never "now". */
+export const computeFeatures = (input: FeatureInput): RiskFeatures => {
+  const { transfer } = input;
+  const at = transfer.createdAt.getTime();
+  const amount = transfer.amount.amount;
+  const payer = transfer.fromAccountId;
+  const payee = transfer.toAccountId;
+  // Earlier ordinary payments only: not the payment itself, nothing later, no refunds or chargebacks.
+  const earlier = (r: TransferRecord): boolean =>
+    (r.kind ?? 'payment') === 'payment' && r.id !== transfer.id && r.createdAt.getTime() <= at;
+  const within = (r: TransferRecord, spanMs: number): boolean =>
+    at - r.createdAt.getTime() <= spanMs;
+
+  const prior = input.payerHistory.filter(earlier);
+  const outgoing = prior.filter((r) => r.fromAccountId === payer);
+  const outLastDay = outgoing.filter((r) => within(r, DAY_MS));
+  const sentLastDay = outLastDay.reduce((sum, r) => sum + r.amount.amount, amount);
+  const amountsLastDay = [amount, ...outLastDay.map((r) => r.amount.amount)];
+
+  const usual = outgoing.slice(0, MEDIAN_WINDOW).map((r) => r.amount.amount);
+  const usualMedian = median(usual);
+
+  const topUps = prior
+    .filter(
+      (r) => r.fromAccountId === input.pspAccountId && r.toAccountId === payer && within(r, DAY_MS),
+    )
+    .reduce((sum, r) => sum + r.amount.amount, 0n);
+
+  const senders = new Set([payer]);
+  for (const r of input.recipientHistory.filter(earlier)) {
+    if (r.toAccountId === payee && r.fromAccountId !== input.pspAccountId && within(r, DAY_MS)) {
+      senders.add(r.fromAccountId);
+    }
+  }
+
+  const limit = input.perTransferLimitMinor;
+  const nearLimit =
+    limit === undefined
+      ? 0
+      : amountsLastDay.filter((a) => a * 100n >= limit * 90n && a <= limit).length;
+
+  const returned = prior.find((r) => r.fromAccountId === payee && within(r, DAY_MS));
+  const returnedMinor = returned?.amount.amount ?? 0n;
+
+  return {
+    amountMinor: amount,
+    walletAgeHours: Math.max(0, Math.floor((at - input.walletCreatedAt.getTime()) / HOUR_MS)),
+    newPayee: !outgoing.some((r) => r.toAccountId === payee),
+    countLastHour: outgoing.filter((r) => within(r, HOUR_MS)).length + 1,
+    sumLastDayMinor: sentLastDay,
+    payeesLastDay: new Set([payee, ...outLastDay.map((r) => r.toAccountId)]).size,
+    priorCount: usual.length,
+    medianPriorMinor: usualMedian,
+    amountVsMedian: usualMedian === undefined ? 0 : Number(amount / usualMedian),
+    topUpsLastDayMinor: topUps,
+    cashOutPercent: topUps === 0n ? 0 : cap((sentLastDay * 100n) / topUps),
+    sendersLastDay: senders.size,
+    nearLimitCount: nearLimit,
+    roundTripSourceMinor: returnedMinor,
+    roundTripPercent: returnedMinor === 0n ? 0 : cap((amount * 100n) / returnedMinor),
+    kycLevel: input.kycLevel,
+  };
+};
