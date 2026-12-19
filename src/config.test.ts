@@ -256,7 +256,7 @@ describe('loadConfig', () => {
       const { risk } = loadConfig({ ...env, RISK_MODE: 'shadow' });
 
       expect(risk?.params).toEqual(DEFAULT_RISK_PARAMS);
-      expect(risk?.versions).toEqual(['2026-12-v2', '2026-12-v1']);
+      expect(risk?.versions).toEqual(['2026-12-v3', '2026-12-v2', '2026-12-v1']);
     });
     it('reads which rule sets to run, in the order given', () => {
       const run = (v: string): readonly string[] | undefined =>

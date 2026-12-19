@@ -36,6 +36,12 @@ export interface RiskFeatures {
   readonly roundTripSourceMinor: bigint;
   /** This payment as a percent of that (capped at 10000). */
   readonly roundTripPercent: number;
+  /** What the recipient received in the last 24 hours, before this payment. */
+  readonly payeeInflowLastDayMinor: bigint;
+  /** What the recipient sent on in the same 24 hours. */
+  readonly payeeOutflowLastDayMinor: bigint;
+  /** The second as a percent of the first (capped at 10000); 0 when nothing came in. */
+  readonly payeePassThroughPercent: number;
   readonly kycLevel: KycLevel;
 }
 
@@ -97,6 +103,12 @@ export const computeFeatures = (input: FeatureInput): RiskFeatures => {
     }
   }
 
+  const sumOf = (records: readonly TransferRecord[]): bigint =>
+    records.reduce((sum, r) => sum + r.amount.amount, 0n);
+  const recipientRecent = input.recipientHistory.filter((r) => earlier(r) && within(r, DAY_MS));
+  const inflow = sumOf(recipientRecent.filter((r) => r.toAccountId === payee));
+  const outflow = sumOf(recipientRecent.filter((r) => r.fromAccountId === payee));
+
   const limit = input.perTransferLimitMinor;
   const nearLimit =
     limit === undefined
@@ -126,6 +138,9 @@ export const computeFeatures = (input: FeatureInput): RiskFeatures => {
     nearLimitCount: nearLimit,
     roundTripSourceMinor: returnedMinor,
     roundTripPercent: returnedMinor === 0n ? 0 : cap((amount * 100n) / returnedMinor),
+    payeeInflowLastDayMinor: inflow,
+    payeeOutflowLastDayMinor: outflow,
+    payeePassThroughPercent: inflow === 0n ? 0 : cap((outflow * 100n) / inflow),
     kycLevel: input.kycLevel,
   };
 };

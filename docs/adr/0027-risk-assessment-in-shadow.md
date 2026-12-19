@@ -35,6 +35,26 @@ A rule set never changes once it has produced assessments; a change is a new ver
 
 The same simulated month (seed 1), the same payments, both versions. `eval.floors.test.ts` keeps v1 at what it did and v2 at what it gained, on three seeds, and fails if v2 stops being better than v1 or becomes noisier on ordinary payments. A caution: the simulator invents its mules as young wallets, so the recipient signal is likely to look better here than on real traffic. Whether real mules are young is exactly what the shadow data should tell.
 
+## Versions: v3 adds what the recipient does with the money
+
+`2026-12-v3` is v2 plus `payee_pass_through` (weight 25): in the last 24 hours, before this payment, the recipient received at least `passThrough` (default 500.00) and has already sent on at least `passThroughPercent` (default 60) of it. That is an account money passes through rather than stays in, which is what a mule is. The evidence stored is the inflow, the outflow and the percentage. `RISK_PARAMS` keys: `passThrough` (minor units, as a string) and `passThroughPercent`.
+
+The simulator got a scenario for it, `mule_relay`: an account that collects from victims in waves and sends 90% of each wave on within two hours. Adding the scenario made the exam harder for every version: v1 and v2 have no rule for it, so their recall fell (v1 45% to 38%, v2 66% to 54%) and their floors in `eval.floors.test.ts` were lowered accordingly, with the reason written there. Their rules did not change. Seed 1, the same 1035 payments, all three versions:
+
+|                           | v1       | v2       | v3       |
+| ------------------------- | -------- | -------- | -------- |
+| alert rate                | 4.7%     | 6.3%     | 6.8%     |
+| precision                 | 78%      | 83%      | 84%      |
+| recall                    | 38%      | 54%      | 58%      |
+| mule relay flagged        | 4 of 24  | 4 of 24  | 9 of 24  |
+| mule collecting flagged   | 1 of 16  | 6 of 16  | 6 of 16  |
+| ordinary payments flagged | 8 of 886 | 8 of 886 | 8 of 886 |
+| shop payments flagged     | 0 of 45  | 0 of 45  | 0 of 45  |
+
+What it cannot do: the first payments to such an account are paid before it has relayed anything, so they stay ordinary (the first wave and the first payment of each later wave are missed); and an account that relays rarely or in small sums stays under `passThrough`. The threshold of 60 was chosen on the simulator, where 80 caught less (7 of 24) and 50 caught the same as 60. It is a starting point for the shadow data to correct. The simulator's mule is, again, built to be caught by exactly this signal; real traffic will say how often it is true.
+
+`LATEST_RULES_VERSION` is now v3: with no `RISK_VERSIONS` set, the metric and the review queue go by v3 (the first version listed is the reported one). To keep the queue on v2, set `RISK_VERSIONS=2026-12-v2,2026-12-v3,2026-12-v1`.
+
 ## What the simulation says (rules `2026-12-v1`, seed 1)
 
 | scenario                             | fraud | payments | flagged                                 |

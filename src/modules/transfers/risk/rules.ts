@@ -6,10 +6,10 @@ import type { RiskBucket, RiskReason, RiskSnapshot } from './types.js';
  * A rule set never changes once it has produced assessments: a change is a new version, and
  * assessments of different versions stay side by side, so they can be compared on the same payments.
  */
-export const RULES_VERSIONS = ['2026-12-v1', '2026-12-v2'] as const;
+export const RULES_VERSIONS = ['2026-12-v1', '2026-12-v2', '2026-12-v3'] as const;
 export type RulesVersion = (typeof RULES_VERSIONS)[number];
 /** The newest rule set: the one whose bucket is reported when several run together. */
-export const LATEST_RULES_VERSION: RulesVersion = '2026-12-v2';
+export const LATEST_RULES_VERSION: RulesVersion = '2026-12-v3';
 export const isRulesVersion = (value: string): value is RulesVersion =>
   RULES_VERSIONS.some((v) => v === value);
 
@@ -143,9 +143,32 @@ const V2_RULES: readonly Rule[] = [
   },
 ];
 
+/**
+ * v3 adds what the recipient does with money: an account that received a lot in the last day and has
+ * already sent most of it on is a way station, not a place where money stays.
+ */
+const V3_RULES: readonly Rule[] = [
+  ...V2_RULES,
+  {
+    code: 'payee_pass_through',
+    weight: 25,
+    check: (f, p) =>
+      f.payeeInflowLastDayMinor >= p.passThroughMinor &&
+      f.payeePassThroughPercent >= p.passThroughPercent
+        ? {
+            inflowLastDayMinor: str(f.payeeInflowLastDayMinor),
+            outflowLastDayMinor: str(f.payeeOutflowLastDayMinor),
+            percent: f.payeePassThroughPercent,
+            threshold: p.passThroughPercent,
+          }
+        : undefined,
+  },
+];
+
 const RULE_SETS: Readonly<Record<RulesVersion, readonly Rule[]>> = {
   '2026-12-v1': V1_RULES,
   '2026-12-v2': V2_RULES,
+  '2026-12-v3': V3_RULES,
 };
 
 export interface Evaluation {

@@ -14,7 +14,7 @@ describe('parseRiskParams', () => {
   });
   it('overrides only what is given', () => {
     const { params, problems } = parse(
-      '{"largeAmount":"50000","dailyAmount":"250000","minTopUp":"10000","hourlyCount":3,"outlierRatio":8,"cashOutPercent":70,"fanOut":4,"fanIn":6,"nearLimitCount":2,"newWalletHours":48,"newPayeeWalletHours":96,"mediumFrom":20,"highFrom":50}',
+      '{"largeAmount":"50000","dailyAmount":"250000","minTopUp":"10000","hourlyCount":3,"outlierRatio":8,"cashOutPercent":70,"fanOut":4,"fanIn":6,"nearLimitCount":2,"newWalletHours":48,"newPayeeWalletHours":96,"passThrough":"30000","passThroughPercent":70,"mediumFrom":20,"highFrom":50}',
     );
 
     expect(problems).toEqual([]);
@@ -30,6 +30,8 @@ describe('parseRiskParams', () => {
       nearLimitCount: 2,
       newWalletHours: 48,
       newPayeeWalletHours: 96,
+      passThroughMinor: 30_000n,
+      passThroughPercent: 70,
       mediumFrom: 20,
       highFrom: 50,
     });
@@ -43,6 +45,8 @@ describe('parseRiskParams', () => {
     ['{"hourlyCount":0}', /hourlyCount/],
     ['{"hourlyCount":1.5}', /hourlyCount/],
     ['{"cashOutPercent":101}', /cashOutPercent/],
+    ['{"passThroughPercent":0}', /passThroughPercent/],
+    ['{"passThrough":"0"}', /passThrough/],
     ['{"mediumFrom":60,"highFrom":60}', /mediumFrom must be below highFrom/],
     ['{"mediumFrom":70}', /mediumFrom must be below highFrom/],
   ])('refuses %s', (json, message) => {

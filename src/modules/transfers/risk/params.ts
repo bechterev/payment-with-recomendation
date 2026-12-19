@@ -25,6 +25,10 @@ export interface RiskParams {
   readonly newWalletHours: number;
   /** A recipient's wallet younger than this is "new" (rules v2). */
   readonly newPayeeWalletHours: number;
+  /** A recipient that received this much in 24 hours can be a way station (rules v3). */
+  readonly passThroughMinor: bigint;
+  /** ... if it sent on at least this share of it, in percent. */
+  readonly passThroughPercent: number;
   /** Scores from here on are `medium` and `high`. */
   readonly mediumFrom: number;
   readonly highFrom: number;
@@ -42,6 +46,8 @@ export const DEFAULT_RISK_PARAMS: RiskParams = {
   nearLimitCount: 3,
   newWalletHours: 24,
   newPayeeWalletHours: 72,
+  passThroughMinor: 50_000n,
+  passThroughPercent: 60,
   mediumFrom: 30,
   highFrom: 60,
 };
@@ -61,6 +67,8 @@ const paramsSchema = z
     nearLimitCount: count,
     newWalletHours: count,
     newPayeeWalletHours: count,
+    passThrough: minor,
+    passThroughPercent: z.number().int().min(1).max(100),
     mediumFrom: z.number().int().min(1).max(100),
     highFrom: z.number().int().min(1).max(100),
   })
@@ -103,6 +111,9 @@ export const parseRiskParams = (json: string | undefined, problems: string[]): R
     nearLimitCount: p.nearLimitCount ?? DEFAULT_RISK_PARAMS.nearLimitCount,
     newWalletHours: p.newWalletHours ?? DEFAULT_RISK_PARAMS.newWalletHours,
     newPayeeWalletHours: p.newPayeeWalletHours ?? DEFAULT_RISK_PARAMS.newPayeeWalletHours,
+    passThroughMinor:
+      p.passThrough === undefined ? DEFAULT_RISK_PARAMS.passThroughMinor : BigInt(p.passThrough),
+    passThroughPercent: p.passThroughPercent ?? DEFAULT_RISK_PARAMS.passThroughPercent,
     mediumFrom: p.mediumFrom ?? DEFAULT_RISK_PARAMS.mediumFrom,
     highFrom: p.highFrom ?? DEFAULT_RISK_PARAMS.highFrom,
   };

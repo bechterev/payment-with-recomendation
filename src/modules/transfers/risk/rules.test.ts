@@ -27,6 +27,9 @@ const calm: RiskFeatures = {
   nearLimitCount: 0,
   roundTripSourceMinor: 0n,
   roundTripPercent: 0,
+  payeeInflowLastDayMinor: 0n,
+  payeeOutflowLastDayMinor: 0n,
+  payeePassThroughPercent: 0,
   kycLevel: 'basic',
 };
 const params: RiskParams = DEFAULT_RISK_PARAMS;
@@ -117,9 +120,65 @@ describe('evaluate', () => {
       { roundTripSourceMinor: 100_000n, roundTripPercent: 80 },
       { roundTripSourceMinor: 99_999n, roundTripPercent: 80 },
     ],
+    [
+      'payee_pass_through',
+      {
+        payeeInflowLastDayMinor: 50_000n,
+        payeeOutflowLastDayMinor: 30_000n,
+        payeePassThroughPercent: 60,
+      },
+      {
+        payeeInflowLastDayMinor: 50_000n,
+        payeeOutflowLastDayMinor: 29_000n,
+        payeePassThroughPercent: 59,
+      },
+    ],
+    [
+      'payee_pass_through',
+      {
+        payeeInflowLastDayMinor: 50_000n,
+        payeeOutflowLastDayMinor: 50_000n,
+        payeePassThroughPercent: 100,
+      },
+      {
+        payeeInflowLastDayMinor: 49_999n,
+        payeeOutflowLastDayMinor: 49_999n,
+        payeePassThroughPercent: 100,
+      },
+    ],
   ] as const)('%s fires exactly at its threshold', (code, fires, quiet) => {
     expect(codes(fires)).toContain(code);
     expect(codes(quiet)).not.toContain(code);
+  });
+  it('puts the way-station rule in v3 only, with the numbers behind it', () => {
+    const f = {
+      ...calm,
+      payeeInflowLastDayMinor: 100_000n,
+      payeeOutflowLastDayMinor: 90_000n,
+      payeePassThroughPercent: 90,
+    };
+
+    expect(evaluate(f, params, '2026-12-v3').reasons).toEqual([
+      {
+        code: 'payee_pass_through',
+        weight: 25,
+        evidence: {
+          inflowLastDayMinor: '100000',
+          outflowLastDayMinor: '90000',
+          percent: 90,
+          threshold: 60,
+        },
+      },
+    ]);
+    expect(evaluate(f, params, '2026-12-v2').reasons).toEqual([]);
+    expect(evaluate(f, params, '2026-12-v1').reasons).toEqual([]);
+  });
+  it('keeps everything v2 had in v3', () => {
+    const fresh = { ...calm, payeeWalletAgeHours: 10 };
+
+    expect(evaluate(fresh, params, '2026-12-v3').reasons.map((r) => r.code)).toEqual([
+      'new_payee_wallet',
+    ]);
   });
   it('uses the thresholds it is given', () => {
     const strict: RiskParams = { ...params, hourlyCount: 2, fanIn: 2 };

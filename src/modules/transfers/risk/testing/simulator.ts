@@ -27,6 +27,7 @@ export type Scenario =
   | 'card_cash_out'
   | 'mule_fan_in'
   | 'mule_fan_out'
+  | 'mule_relay'
   | 'structuring'
   | 'round_trip';
 
@@ -35,6 +36,7 @@ export const FRAUD_SCENARIOS: readonly Scenario[] = [
   'card_cash_out',
   'mule_fan_in',
   'mule_fan_out',
+  'mule_relay',
   'structuring',
   'round_trip',
 ];
@@ -292,6 +294,33 @@ export const simulate = async (
     const at = late();
     send(at, a, b, 150_000, 'round_trip', true);
     send(at + int(1, 3) * HOUR, b, a, 145_000, 'round_trip', true);
+  }
+  // Mule relay: victims pay an account, which sends most of what came in on to another account within
+  // hours, and goes on collecting. The first payments look ordinary; the later ones go to an account that
+  // is a way station.
+  for (let i = 0; i < 2; i += 1) {
+    const mule = wallet(`mr${String(i)}`, late() - 2 * DAY).ownerId;
+    const onward = wallet(`xr${String(i)}`, late() - 4 * DAY).ownerId;
+    const base = late();
+    const victims = sample(people, 8);
+    for (let wave = 0; wave < 4; wave += 1) {
+      const start = base + wave * 3 * HOUR;
+      const pair = victims.slice(wave * 2, wave * 2 + 2).map((victim, k) => ({
+        victim,
+        cents: int(20_000, 35_000),
+        at: start + k * 30 * MINUTE,
+      }));
+      for (const p of pair) send(p.at, p.victim, mule, p.cents, 'mule_relay', true);
+      const collected = pair.reduce((sum, p) => sum + p.cents, 0);
+      send(
+        start + 105 * MINUTE,
+        mule,
+        onward,
+        Math.floor((collected * 9) / 10),
+        'mule_relay',
+        true,
+      );
+    }
   }
 
   // --- Run the month in order. ---------------------------------------------------------------------
