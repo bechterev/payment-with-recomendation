@@ -8,7 +8,29 @@ const slug = (text: string): string =>
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '');
 
-/** Cuts text that is too long at paragraph borders; a paragraph longer than `max` is cut hard. */
+/** Pieces no longer than `max`: whole lines where possible, a line that is too long is cut hard. */
+const pieces = (paragraph: string, max: number): string[] => {
+  const out: string[] = [];
+  let current = '';
+  const flush = (): void => {
+    if (current !== '') out.push(current);
+    current = '';
+  };
+  for (const line of paragraph.split('\n')) {
+    for (let at = 0; at === 0 || at < line.length; at += max) {
+      const piece = line.slice(at, at + max);
+      if (current !== '' && current.length + 1 + piece.length > max) flush();
+      current = current === '' ? piece : `${current}\n${piece}`;
+    }
+  }
+  flush();
+  return out;
+};
+
+/**
+ * Cuts text that is too long at paragraph borders, a paragraph that is too long at line borders (a list
+ * without blank lines is one paragraph), and only a line that is too long in the middle.
+ */
 const split = (text: string, max: number): string[] => {
   const parts: string[] = [];
   let current = '';
@@ -17,8 +39,7 @@ const split = (text: string, max: number): string[] => {
     current = '';
   };
   for (const paragraph of text.split(/\n{2,}/)) {
-    for (let at = 0; at === 0 || at < paragraph.length; at += max) {
-      const piece = paragraph.slice(at, at + max);
+    for (const piece of pieces(paragraph, max)) {
       if (current !== '' && current.length + 2 + piece.length > max) flush();
       current = current === '' ? piece : `${current}\n\n${piece}`;
     }

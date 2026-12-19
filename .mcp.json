@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "payment-docs": {
+      "command": "npx",
+      "args": ["tsx", "--env-file-if-exists=.env", "src/mcp-docs.ts"]
+    }
+  }
+}

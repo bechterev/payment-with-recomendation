@@ -73,6 +73,27 @@ describe('chunkMarkdown', () => {
 
     expect(chunks.map((c) => c.text)).toEqual(['one', 'two']);
   });
+  it('cuts a list without blank lines between its items, never in the middle of an item', () => {
+    const items = [
+      '- first item of the list',
+      '- second item of the list',
+      '- third item of the list',
+    ];
+
+    const chunks = chunkMarkdown(file(`# T\n\n## S\n\n${items.join('\n')}`), 55);
+
+    expect(chunks.map((c) => c.text)).toEqual([`${items[0] ?? ''}\n${items[1] ?? ''}`, items[2]]);
+  });
+  it('counts the line break between items against the limit', () => {
+    const chunks = chunkMarkdown(file('# T\n\n## S\n\none\ntwo'), 6);
+
+    expect(chunks.map((c) => c.text)).toEqual(['one', 'two']);
+  });
+  it('still cuts a line that alone is too long', () => {
+    const chunks = chunkMarkdown(file(`# T\n\n## S\n\nshort\n${'y'.repeat(120)}`), 50);
+
+    expect(chunks.map((c) => c.text.length)).toEqual([5, 50, 50, 20]);
+  });
   it('cuts a paragraph that alone is too long', () => {
     const chunks = chunkMarkdown(file(`# T\n\n## S\n\n${'x'.repeat(250)}`), 100);
 

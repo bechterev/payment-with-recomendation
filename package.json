@@ -21,6 +21,7 @@
     "test:integration": "vitest run --config vitest.integration.config.ts",
     "eval": "tsx --env-file-if-exists=.env src/eval.ts",
     "docs:eval": "tsx --env-file-if-exists=.env src/docs-eval.ts",
+    "mcp:docs": "tsx --env-file-if-exists=.env src/mcp-docs.ts",
     "risk:eval": "vitest run src/modules/transfers/risk/eval.floors.test.ts",
     "token": "tsx --env-file-if-exists=.env src/token.ts",
     "keygen": "tsx src/keygen.ts",
@@ -45,6 +46,7 @@
     "vitest": "^5.1.2"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "@nestjs/common": "^12.6.3",
     "@nestjs/core": "^12.6.3",
     "@nestjs/platform-express": "^12.6.3",
