@@ -1,10 +1,11 @@
+import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import type { RiskFeatures } from './features.js';
 import { DEFAULT_RISK_PARAMS, type RiskParams } from './params.js';
 import {
   evaluate,
   isRulesVersion,
-  LATEST_RULES_VERSION,
+  PRIMARY_RULES_VERSION,
   RULES_VERSIONS,
   snapshotOf,
 } from './rules.js';
@@ -28,13 +29,14 @@ const calm: RiskFeatures = {
   roundTripSourceMinor: 0n,
   roundTripPercent: 0,
   payeeInflowLastDayMinor: 0n,
-  payeeOutflowLastDayMinor: 0n,
+  payeeRelayedLastDayMinor: 0n,
   payeePassThroughPercent: 0,
+  payeeHistoryComplete: true,
   kycLevel: 'basic',
 };
 const params: RiskParams = DEFAULT_RISK_PARAMS;
 const codes = (f: Partial<RiskFeatures>, p: RiskParams = params): string[] =>
-  evaluate({ ...calm, ...f }, p).reasons.map((r) => r.code);
+  evaluate({ ...calm, ...f }, p, '2026-12-v3').reasons.map((r) => r.code);
 
 describe('evaluate', () => {
   it('puts the recipient rule in v2 only: a wallet opened a day ago is new, one of 72 hours is not', () => {
@@ -122,29 +124,13 @@ describe('evaluate', () => {
     ],
     [
       'payee_pass_through',
-      {
-        payeeInflowLastDayMinor: 50_000n,
-        payeeOutflowLastDayMinor: 30_000n,
-        payeePassThroughPercent: 60,
-      },
-      {
-        payeeInflowLastDayMinor: 50_000n,
-        payeeOutflowLastDayMinor: 29_000n,
-        payeePassThroughPercent: 59,
-      },
+      { payeeInflowLastDayMinor: 50_000n, payeePassThroughPercent: 60 },
+      { payeeInflowLastDayMinor: 50_000n, payeePassThroughPercent: 59 },
     ],
     [
       'payee_pass_through',
-      {
-        payeeInflowLastDayMinor: 50_000n,
-        payeeOutflowLastDayMinor: 50_000n,
-        payeePassThroughPercent: 100,
-      },
-      {
-        payeeInflowLastDayMinor: 49_999n,
-        payeeOutflowLastDayMinor: 49_999n,
-        payeePassThroughPercent: 100,
-      },
+      { payeeInflowLastDayMinor: 50_000n, payeePassThroughPercent: 100 },
+      { payeeInflowLastDayMinor: 49_999n, payeePassThroughPercent: 100 },
     ],
   ] as const)('%s fires exactly at its threshold', (code, fires, quiet) => {
     expect(codes(fires)).toContain(code);
@@ -154,7 +140,7 @@ describe('evaluate', () => {
     const f = {
       ...calm,
       payeeInflowLastDayMinor: 100_000n,
-      payeeOutflowLastDayMinor: 90_000n,
+      payeeRelayedLastDayMinor: 90_000n,
       payeePassThroughPercent: 90,
     };
 
@@ -164,7 +150,7 @@ describe('evaluate', () => {
         weight: 25,
         evidence: {
           inflowLastDayMinor: '100000',
-          outflowLastDayMinor: '90000',
+          relayedLastDayMinor: '90000',
           percent: 90,
           threshold: 60,
         },
@@ -173,12 +159,38 @@ describe('evaluate', () => {
     expect(evaluate(f, params, '2026-12-v2').reasons).toEqual([]);
     expect(evaluate(f, params, '2026-12-v1').reasons).toEqual([]);
   });
-  it('keeps everything v2 had in v3', () => {
-    const fresh = { ...calm, payeeWalletAgeHours: 10 };
+  it('gives v3 the very same answer as v2 whenever the recipient passes nothing through', () => {
+    const count = fc.integer({ min: 0, max: 50 });
+    const money = fc.bigInt({ min: 0n, max: 10_000_000n });
+    const features = fc.record({
+      amountMinor: money,
+      walletAgeHours: fc.integer({ min: 0, max: 2_000 }),
+      payeeWalletAgeHours: fc.integer({ min: 0, max: 2_000 }),
+      newPayee: fc.boolean(),
+      countLastHour: count,
+      sumLastDayMinor: money,
+      payeesLastDay: count,
+      priorCount: count,
+      medianPriorMinor: fc.option(money, { nil: undefined }),
+      amountVsMedian: fc.integer({ min: 0, max: 100 }),
+      topUpsLastDayMinor: money,
+      cashOutPercent: fc.integer({ min: 0, max: 10_000 }),
+      sendersLastDay: count,
+      nearLimitCount: count,
+      roundTripSourceMinor: money,
+      roundTripPercent: fc.integer({ min: 0, max: 10_000 }),
+      payeeInflowLastDayMinor: money,
+      payeeRelayedLastDayMinor: money,
+      payeePassThroughPercent: fc.constant(0),
+      payeeHistoryComplete: fc.boolean(),
+      kycLevel: fc.constantFrom('none', 'basic', 'full'),
+    });
 
-    expect(evaluate(fresh, params, '2026-12-v3').reasons.map((r) => r.code)).toEqual([
-      'new_payee_wallet',
-    ]);
+    fc.assert(
+      fc.property(features, (f) => {
+        expect(evaluate(f, params, '2026-12-v3')).toEqual(evaluate(f, params, '2026-12-v2'));
+      }),
+    );
   });
   it('uses the thresholds it is given', () => {
     const strict: RiskParams = { ...params, hourlyCount: 2, fanIn: 2 };
@@ -239,7 +251,7 @@ describe('evaluate', () => {
   });
   it('knows its versions, and the latest is one of them', () => {
     for (const v of RULES_VERSIONS) expect(v).toMatch(/^\d{4}-\d{2}-v\d+$/);
-    expect(RULES_VERSIONS).toContain(LATEST_RULES_VERSION);
+    expect(RULES_VERSIONS).toContain(PRIMARY_RULES_VERSION);
     expect(isRulesVersion('2026-12-v1')).toBe(true);
     expect(isRulesVersion('2026-12-v9')).toBe(false);
   });

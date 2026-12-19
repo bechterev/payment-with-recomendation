@@ -28,6 +28,7 @@ export type Scenario =
   | 'mule_fan_in'
   | 'mule_fan_out'
   | 'mule_relay'
+  | 'topup_spender'
   | 'structuring'
   | 'round_trip';
 
@@ -153,7 +154,7 @@ export const simulate = async (
     at: number,
     from: string,
     to: string,
-    cents: number,
+    cents: number | bigint,
     scenario: Scenario,
     fraud: boolean,
   ): void => {
@@ -168,7 +169,7 @@ export const simulate = async (
       labelled.push({ transferId: transfer.id, scenario, fraud });
     });
   };
-  const topUp = (at: number, to: string, cents: number): void => {
+  const topUp = (at: number, to: string, cents: number | bigint): void => {
     schedule(at, async () => {
       await transfers.execute({
         ownerId: PSP_OWNER,
@@ -201,13 +202,13 @@ export const simulate = async (
   // Some top up and spend most of it a few hours later: honest "money in, money out".
   for (const name of sample(people, 6)) {
     const at = START + int(2, 28) * DAY + int(8, 14) * HOUR;
-    const amount = int(30_000, 50_000);
+    const amount = BigInt(int(30_000, 50_000));
     topUp(at, name, amount);
     send(
       at + int(1, 3) * HOUR,
       name,
       pick(people.filter((p) => p !== name)),
-      Math.floor(amount * 0.85),
+      (amount * 85n) / 100n,
       'normal',
       false,
     );
@@ -307,20 +308,32 @@ export const simulate = async (
       const start = base + wave * 3 * HOUR;
       const pair = victims.slice(wave * 2, wave * 2 + 2).map((victim, k) => ({
         victim,
-        cents: int(20_000, 35_000),
+        cents: BigInt(int(20_000, 35_000)),
         at: start + k * 30 * MINUTE,
       }));
       for (const p of pair) send(p.at, p.victim, mule, p.cents, 'mule_relay', true);
-      const collected = pair.reduce((sum, p) => sum + p.cents, 0);
-      send(
-        start + 105 * MINUTE,
-        mule,
-        onward,
-        Math.floor((collected * 9) / 10),
-        'mule_relay',
-        true,
-      );
+      const collected = pair.reduce((sum, p) => sum + p.cents, 0n);
+      send(start + 105 * MINUTE, mule, onward, (collected * 9n) / 10n, 'mule_relay', true);
     }
+  }
+
+  // Honest money that passes through: a new wallet is topped up from a card and pays the rent, or pays the
+  // rent and is then paid a salary; later a friend sends something. No fraud, and a rule about
+  // "money in, money straight out" must not take these accounts for way stations.
+  const employer = wallet('employer', old).ownerId;
+  for (let i = 0; i < 4; i += 1) {
+    const day = START + int(3, 27) * DAY + 9 * HOUR;
+    const person = wallet(`ts${String(i)}`, day - 2 * DAY).ownerId;
+    const landlord = pick(people);
+    const friend = pick(people);
+    if (i % 2 === 0) {
+      topUp(day, person, 60_000n);
+      send(day + HOUR, person, landlord, 50_000n, 'topup_spender', false);
+    } else {
+      send(day, person, landlord, 50_000n, 'topup_spender', false);
+      send(day + 2 * HOUR, employer, person, 60_000n, 'topup_spender', false);
+    }
+    send(day + 5 * HOUR, friend, person, 5_000n, 'topup_spender', false);
   }
 
   // --- Run the month in order. ---------------------------------------------------------------------

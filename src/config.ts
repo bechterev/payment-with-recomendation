@@ -9,6 +9,7 @@ import {
   type RiskParams,
   type RulesVersion,
   isRulesVersion,
+  PRIMARY_RULES_VERSION,
   RULES_VERSIONS,
 } from './modules/transfers/index.js';
 import {
@@ -155,12 +156,17 @@ const buildLimits = (env: Env): Partial<AgentLimits> => {
 };
 
 /** Settings that contradict each other would make every request fail or the daily budget meaningless. */
-/** `RISK_VERSIONS`: known rule sets, each once; the first one is reported. Default: all, newest first. */
+/** `RISK_VERSIONS`: known rule sets, each once; the first one is reported. Default: the primary one first, then the others, newest first. */
 const parseRiskVersions = (
   value: string | undefined,
   problems: string[],
 ): readonly RulesVersion[] => {
-  if (value === undefined) return [...RULES_VERSIONS].reverse();
+  if (value === undefined) {
+    return [
+      PRIMARY_RULES_VERSION,
+      ...[...RULES_VERSIONS].reverse().filter((v) => v !== PRIMARY_RULES_VERSION),
+    ];
+  }
   const listed = value.split(',').map((v) => v.trim());
   const known = listed.filter(isRulesVersion);
   if (known.length !== listed.length) {

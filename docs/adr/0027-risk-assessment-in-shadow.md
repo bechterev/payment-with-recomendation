@@ -37,23 +37,29 @@ The same simulated month (seed 1), the same payments, both versions. `eval.floor
 
 ## Versions: v3 adds what the recipient does with the money
 
-`2026-12-v3` is v2 plus `payee_pass_through` (weight 25): in the last 24 hours, before this payment, the recipient received at least `passThrough` (default 500.00) and has already sent on at least `passThroughPercent` (default 60) of it. That is an account money passes through rather than stays in, which is what a mule is. The evidence stored is the inflow, the outflow and the percentage. `RISK_PARAMS` keys: `passThrough` (minor units, as a string) and `passThroughPercent`.
+`2026-12-v3` is v2 plus `payee_pass_through` (weight 25): in the last 24 hours, before this payment, other wallets paid the recipient at least `passThrough` (default 500.00) and the recipient has already sent on at least `passThroughPercent` (default 60) of it. That is an account money passes through rather than stays in, which is what a mule is. `RISK_PARAMS` keys: `passThrough` (minor units, as a string) and `passThroughPercent`. The evidence stored is the inflow, the amount relayed and the percentage.
 
-The simulator got a scenario for it, `mule_relay`: an account that collects from victims in waves and sends 90% of each wave on within two hours. Adding the scenario made the exam harder for every version: v1 and v2 have no rule for it, so their recall fell (v1 45% to 38%, v2 66% to 54%) and their floors in `eval.floors.test.ts` were lowered accordingly, with the reason written there. Their rules did not change. Seed 1, the same 1035 payments, all three versions:
+Two details, both found in review and both with a test:
+
+- **Only money that came in can be passed on, and only after it came in.** Top-ups from the provider are not inflow (a card is not a sender). The recipient's day is read oldest first with a running balance of what came in; each payment out uses up that balance, and only the used part counts as relayed. So someone who tops up 600.00 and pays 500.00 rent has an inflow of 0, and someone who spends an old balance and is paid afterwards has relayed 0, not 120%. The simulator has an honest scenario for this, `topup_spender` (a top-up above the threshold and a rent payment; salary arriving after the rent): v3 flags exactly as many of those as v2 does, and before the fix it flagged three times as many.
+- **The recipient's day is read as a day, not as 100 records.** The history is read page by page (100 per page, at most 5 pages) back to 24 hours before the payment. If the pages run out before the day does (a very busy recipient), the three values are set to zero and `payeeHistoryComplete=false` is stored with the assessment, so the rule cannot fire on a part of a day; it says nothing rather than something wrong. It also no longer matters how late the assessment runs.
+
+The simulator got a scenario for the way station, `mule_relay`: an account that collects from victims in waves and sends 90% of each wave on within two hours. Adding the scenarios made the exam harder for every version: v1 and v2 have no rule for it, so their recall fell (v1 45% to 37.6%, v2 66% to 53.5%) and their floors in `eval.floors.test.ts` were lowered accordingly, with the reason written there. Their rules did not change. Seed 1, the same 1045 payments, all three versions:
 
 |                           | v1       | v2       | v3       |
 | ------------------------- | -------- | -------- | -------- |
-| alert rate                | 4.7%     | 6.3%     | 6.8%     |
-| precision                 | 78%      | 83%      | 84%      |
-| recall                    | 38%      | 54%      | 58%      |
+| alert rate                | 4.9%     | 6.4%     | 6.9%     |
+| precision                 | 74.5%    | 80.6%    | 81.9%    |
+| recall                    | 37.6%    | 53.5%    | 58.4%    |
 | mule relay flagged        | 4 of 24  | 4 of 24  | 9 of 24  |
 | mule collecting flagged   | 1 of 16  | 6 of 16  | 6 of 16  |
 | ordinary payments flagged | 8 of 886 | 8 of 886 | 8 of 886 |
+| top-up and spend flagged  | 2 of 10  | 2 of 10  | 2 of 10  |
 | shop payments flagged     | 0 of 45  | 0 of 45  | 0 of 45  |
 
-What it cannot do: the first payments to such an account are paid before it has relayed anything, so they stay ordinary (the first wave and the first payment of each later wave are missed); and an account that relays rarely or in small sums stays under `passThrough`. The threshold of 60 was chosen on the simulator, where 80 caught less (7 of 24) and 50 caught the same as 60. It is a starting point for the shadow data to correct. The simulator's mule is, again, built to be caught by exactly this signal; real traffic will say how often it is true.
+What it cannot do: the first payments to such an account are paid before it has relayed anything, so they stay ordinary (the first wave and the first payment of each later wave are missed); and an account that relays rarely or in small sums stays under `passThrough`. The threshold of 60 was chosen on the simulator, where 80 caught less and 50 caught the same as 60. It is a starting point for the shadow data to correct. The simulator's mule is, again, built to be caught by exactly this signal; real traffic will say how often it is true.
 
-`LATEST_RULES_VERSION` is now v3: with no `RISK_VERSIONS` set, the metric and the review queue go by v3 (the first version listed is the reported one). To keep the queue on v2, set `RISK_VERSIONS=2026-12-v2,2026-12-v3,2026-12-v1`.
+**Which version counts.** `PRIMARY_RULES_VERSION` is v2: with no `RISK_VERSIONS` set, the metric and the review queue go by v2 (the first version listed is the reported one), and v3 and v1 run beside it in shadow, so a deploy does not move the queue onto rules nobody has checked on real traffic. Make v3 the primary one after the shadow data and the operators' verdicts (rule stats, ADR 0028) have shown it to be better: `RISK_VERSIONS=2026-12-v3,2026-12-v2,2026-12-v1`.
 
 ## What the simulation says (rules `2026-12-v1`, seed 1)
 
@@ -75,7 +81,7 @@ Overall: alert rate 4.5%, precision 76%, recall 45%. The weak spots are real and
 
 - **Invented fraud.** The simulator measures that the rules do what we meant, not what criminals do. Real numbers need the shadow mode on real traffic and the chargebacks that come back as labels.
 - **No device, IP, location or behaviour data.** Only the ledger. In real systems those are the strongest signals.
-- **History window.** The last 200 transfers of the payer and 100 of the recipient. A very busy wallet sees less than a day; features undercount rather than overcount.
+- **History window.** The last 200 transfers of the payer; the recipient's last 24 hours up to 500 transfers (past that, the pass-through signal is switched off for that payment and the snapshot says so). A very busy payer sees less than a day; features undercount rather than overcount.
 - **Latency.** The assessment runs before the payment's answer is sent (three reads and one write). It is not asynchronous yet; a queue is the way if it ever costs too much. A slow database slows payments while this is on.
 - **Gaps.** A failed assessment leaves no record (counted as `failed`); analysis must cope with missing ones.
 - **One number for every currency**, as with KYC limits.

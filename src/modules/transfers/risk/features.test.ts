@@ -31,6 +31,7 @@ const input = (over: Partial<FeatureInput> & { transfer?: TransferRecord } = {})
   payeeWalletCreatedAt: at(24 * 30),
   payerHistory: [],
   recipientHistory: [],
+  recipientHistoryComplete: true,
   pspAccountId: PSP,
   kycLevel: 'basic',
   perTransferLimitMinor: undefined,
@@ -59,8 +60,9 @@ describe('computeFeatures', () => {
       roundTripSourceMinor: 0n,
       roundTripPercent: 0,
       payeeInflowLastDayMinor: 0n,
-      payeeOutflowLastDayMinor: 0n,
+      payeeRelayedLastDayMinor: 0n,
       payeePassThroughPercent: 0,
+      payeeHistoryComplete: true,
       kycLevel: 'basic',
     });
   });
@@ -184,29 +186,74 @@ describe('computeFeatures', () => {
     expect(f.roundTripSourceMinor).toBe(2_000n);
     expect(f.roundTripPercent).toBe(95);
   });
-  it('sees what the recipient received in the last day and how much of it was sent on', () => {
+  it('sees what the recipient received in the last day and how much of it went out afterwards', () => {
     const recipient = [
-      transfer('carol', 'bob', 10_000n, 2),
-      transfer('dave', 'bob', 6_000n, 5),
-      transfer('bob', 'erin', 12_000n, 1),
-      transfer('bob', 'frank', 1_000n, 23.5),
+      transfer('carol', 'bob', 10_000n, 5),
+      transfer('dave', 'bob', 6_000n, 4),
+      transfer('bob', 'erin', 12_000n, 3),
+      transfer('frank', 'bob', 3_000n, 2),
+      transfer('bob', 'gina', 5_000n, 1),
     ];
 
     const f = computeFeatures(input({ recipientHistory: recipient }));
 
-    expect(f.payeeInflowLastDayMinor).toBe(16_000n);
-    expect(f.payeeOutflowLastDayMinor).toBe(13_000n);
-    expect(f.payeePassThroughPercent).toBe(81);
+    expect(f.payeeInflowLastDayMinor).toBe(19_000n);
+    expect(f.payeeRelayedLastDayMinor).toBe(17_000n);
+    expect(f.payeePassThroughPercent).toBe(89);
+    expect(f.payeeHistoryComplete).toBe(true);
+  });
+  it('does not take spending an old balance and then being paid for passing money through', () => {
+    const recipient = [transfer('bob', 'erin', 12_000n, 5), transfer('carol', 'bob', 10_000n, 2)];
+
+    const f = computeFeatures(input({ recipientHistory: recipient }));
+
+    expect(f.payeeInflowLastDayMinor).toBe(10_000n);
+    expect(f.payeeRelayedLastDayMinor).toBe(0n);
+    expect(f.payeePassThroughPercent).toBe(0);
+  });
+  it('never counts more as passed on than came in', () => {
+    const recipient = [transfer('carol', 'bob', 4_000n, 3), transfer('bob', 'erin', 90_000n, 2)];
+
+    const f = computeFeatures(input({ recipientHistory: recipient }));
+
+    expect(f.payeeRelayedLastDayMinor).toBe(4_000n);
+    expect(f.payeePassThroughPercent).toBe(100);
+  });
+  it('lets what came in be passed on only once', () => {
+    const recipient = [
+      transfer('carol', 'bob', 10_000n, 5),
+      transfer('bob', 'erin', 10_000n, 4),
+      transfer('bob', 'gina', 10_000n, 3),
+    ];
+
+    expect(computeFeatures(input({ recipientHistory: recipient })).payeeRelayedLastDayMinor).toBe(
+      10_000n,
+    );
+  });
+  it('does not count top-ups from the provider as money coming in', () => {
+    const recipient = [transfer(PSP, 'bob', 60_000n, 2), transfer('bob', 'erin', 50_000n, 1)];
+
+    const f = computeFeatures(input({ recipientHistory: recipient }));
+
+    expect(f.payeeInflowLastDayMinor).toBe(0n);
+    expect(f.payeeRelayedLastDayMinor).toBe(0n);
+    expect(f.payeePassThroughPercent).toBe(0);
+  });
+  it('reads the flow in time order whatever order the history comes in', () => {
+    const recipient = [transfer('bob', 'erin', 8_000n, 1), transfer('carol', 'bob', 10_000n, 2)];
+
+    const f = computeFeatures(input({ recipientHistory: recipient }));
+
+    expect(f.payeeRelayedLastDayMinor).toBe(8_000n);
   });
   it('leaves out of the recipient flow what is older than a day, later, refunds and the payment itself', () => {
     const recipient = [
       transfer('carol', 'bob', 9_000n, 24.5),
-      transfer('bob', 'erin', 9_000n, 24.5),
+      transfer('bob', 'erin', 9_000n, 24.4),
       transfer('carol', 'bob', 9_000n, -1),
-      transfer('bob', 'erin', 9_000n, 1, { kind: 'refund' }),
+      transfer('carol', 'bob', 9_000n, 1, { kind: 'refund' }),
       transfer('carol', 'bob', 4_000n, 3),
     ];
-
     const payment = current(7_000n);
 
     const f = computeFeatures(
@@ -214,17 +261,22 @@ describe('computeFeatures', () => {
     );
 
     expect(f.payeeInflowLastDayMinor).toBe(4_000n);
-    expect(f.payeeOutflowLastDayMinor).toBe(0n);
+    expect(f.payeeRelayedLastDayMinor).toBe(0n);
     expect(f.payeePassThroughPercent).toBe(0);
   });
-  it('has no pass-through share when nothing came in, and caps it when far more went out', () => {
-    const out = [transfer('bob', 'erin', 5_000n, 1)];
-    const f = computeFeatures(input({ recipientHistory: out }));
-    expect(f.payeePassThroughPercent).toBe(0);
-    expect(f.payeeOutflowLastDayMinor).toBe(5_000n);
+  it('says nothing about the recipient when its last day could not be read in full', () => {
+    const recipient = [transfer('carol', 'bob', 10_000n, 5), transfer('bob', 'erin', 9_000n, 4)];
 
-    const many = [transfer('carol', 'bob', 100n, 2), transfer('bob', 'erin', 90_000n, 1)];
-    expect(computeFeatures(input({ recipientHistory: many })).payeePassThroughPercent).toBe(10_000);
+    const f = computeFeatures(
+      input({ recipientHistory: recipient, recipientHistoryComplete: false }),
+    );
+
+    expect(f).toMatchObject({
+      payeeInflowLastDayMinor: 0n,
+      payeeRelayedLastDayMinor: 0n,
+      payeePassThroughPercent: 0,
+      payeeHistoryComplete: false,
+    });
   });
   it('takes the age of a wallet created after the payment as zero', () => {
     expect(computeFeatures(input({ walletCreatedAt: at(-5) })).walletAgeHours).toBe(0);

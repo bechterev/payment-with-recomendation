@@ -107,7 +107,7 @@ describe('risk assessments over HTTP', () => {
       await pay('150000', 'k1');
 
       const latest = await operator(
-        http().get('/operator/risk-assessments?rulesVersion=2026-12-v3'),
+        http().get('/operator/risk-assessments?rulesVersion=2026-12-v2'),
       );
       const older = await operator(
         http().get('/operator/risk-assessments?rulesVersion=2026-12-v1'),

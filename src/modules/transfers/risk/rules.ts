@@ -8,8 +8,12 @@ import type { RiskBucket, RiskReason, RiskSnapshot } from './types.js';
  */
 export const RULES_VERSIONS = ['2026-12-v1', '2026-12-v2', '2026-12-v3'] as const;
 export type RulesVersion = (typeof RULES_VERSIONS)[number];
-/** The newest rule set: the one whose bucket is reported when several run together. */
-export const LATEST_RULES_VERSION: RulesVersion = '2026-12-v3';
+/**
+ * The rule set that decides what is counted in the metric and what goes to the review queue unless
+ * `RISK_VERSIONS` says otherwise. A newer set runs beside it, and is made the primary one only after the
+ * shadow data and the operators' verdicts have shown it to be better.
+ */
+export const PRIMARY_RULES_VERSION: RulesVersion = '2026-12-v2';
 export const isRulesVersion = (value: string): value is RulesVersion =>
   RULES_VERSIONS.some((v) => v === value);
 
@@ -157,7 +161,7 @@ const V3_RULES: readonly Rule[] = [
       f.payeePassThroughPercent >= p.passThroughPercent
         ? {
             inflowLastDayMinor: str(f.payeeInflowLastDayMinor),
-            outflowLastDayMinor: str(f.payeeOutflowLastDayMinor),
+            relayedLastDayMinor: str(f.payeeRelayedLastDayMinor),
             percent: f.payeePassThroughPercent,
             threshold: p.passThroughPercent,
           }
@@ -181,7 +185,7 @@ export interface Evaluation {
 export const evaluate = (
   features: RiskFeatures,
   params: RiskParams,
-  version: RulesVersion = LATEST_RULES_VERSION,
+  version: RulesVersion = PRIMARY_RULES_VERSION,
 ): Evaluation => {
   const reasons: RiskReason[] = [];
   for (const rule of RULE_SETS[version]) {

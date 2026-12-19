@@ -38,7 +38,7 @@ beforeAll(async () => {
 
 /**
  * What each version must keep reaching. The month grew with the way-station scenario (`mule_relay`),
- * which v1 and v2 have no rule for: their recall fell from 45% and 66% to about 40% and 55%, and their
+ * which v1 and v2 have no rule for: their recall fell from 45% and 66% to 37.6% and 53.5% (seed 1), and their
  * floors with it. The versions themselves did not change.
  */
 const FLOORS = {
@@ -125,6 +125,10 @@ describe.each(SEEDS)('seed %i', (seed) => {
     expect(v3.recall).toBeGreaterThan(v2.recall + 0.03);
     expect(v3.precision).toBeGreaterThanOrEqual(v2.precision);
     expect(share(v3, 'mule_relay')).toBeGreaterThanOrEqual(share(v2, 'mule_relay') + 0.15);
+    expect(v3.byScenario['topup_spender']?.payments).toBeGreaterThan(0);
+    expect(v3.byScenario['topup_spender']?.flagged).toBeLessThanOrEqual(
+      v2.byScenario['topup_spender']?.flagged ?? 0,
+    );
     expect(v3.byScenario['normal']?.flagged).toBeLessThanOrEqual(
       v2.byScenario['normal']?.flagged ?? 0,
     );

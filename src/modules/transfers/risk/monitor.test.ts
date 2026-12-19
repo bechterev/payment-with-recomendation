@@ -8,7 +8,7 @@ import { TransferService } from '../transfer-service.js';
 import { InMemoryRiskCaseStore, InMemoryRiskStore } from './memory-store.js';
 import { RiskMonitor, type RiskOutcome } from './monitor.js';
 import { DEFAULT_RISK_PARAMS } from './params.js';
-import { LATEST_RULES_VERSION, type RulesVersion } from './rules.js';
+import { PRIMARY_RULES_VERSION, type RulesVersion } from './rules.js';
 
 const wallet = (id: string, ownerId: string): AccountRecord => ({
   id,
@@ -44,6 +44,7 @@ const build = (
     withPolicy?: boolean;
     versions?: readonly RulesVersion[];
     reviewFrom?: 'medium' | 'high';
+    recipientPaging?: { page: number; maxPages: number };
   } = {},
 ): void => {
   risk = new InMemoryRiskStore();
@@ -59,6 +60,7 @@ const build = (
     clock,
     params: DEFAULT_RISK_PARAMS,
     ...(over.versions === undefined ? {} : { versions: over.versions }),
+    ...(over.recipientPaging === undefined ? {} : { recipientPaging: over.recipientPaging }),
     ...(over.withPolicy === true ? { kycPolicy: policy } : {}),
     ...(over.reviewFrom === undefined ? {} : { review: { cases, from: over.reviewFrom } }),
     caseOpened: () => (opened += 1),
@@ -105,7 +107,7 @@ describe('RiskMonitor', () => {
       currency: 'EUR',
       score: 30,
       bucket: 'medium',
-      rulesVersion: LATEST_RULES_VERSION,
+      rulesVersion: PRIMARY_RULES_VERSION,
       computedAt: new Date(time.now),
     });
     expect(stored?.reasons.map((r) => r.code)).toEqual(['new_payee_large']);
@@ -155,6 +157,71 @@ describe('RiskMonitor', () => {
     const [stored] = await risk.find({ transferId: transfer.id, limit: 5 });
     expect(stored?.features['sendersLastDay']).toBe(5);
     expect(stored?.reasons.map((r) => r.code)).toEqual(['fan_in']);
+  });
+  describe("the recipient's last day", () => {
+    const erin = wallet('w-erin', 'erin');
+    // Bob is paid by three people and sends it on; then alice pays him.
+    const relayThenPay = async (): Promise<Record<string, unknown> | undefined> => {
+      store.seed(erin, 0n, new Date(0));
+      for (const name of ['c1', 'c2', 'c3']) {
+        store.seed(wallet(`w-${name}`, name), 100_000n, new Date(0));
+        time.now += 60_000;
+        await pay(20_000n, wallet(`w-${name}`, name), bob);
+      }
+      time.now += 60_000;
+      await pay(54_000n, bob, erin);
+      time.now += 60_000;
+      const { transfer } = await pay(500n);
+      const [stored] = await risk.find({ transferId: transfer.id, limit: 5 });
+      return stored?.features;
+    };
+
+    it('is read in full across pages, however small the page', async () => {
+      build({ recipientPaging: { page: 2, maxPages: 10 } });
+
+      expect(await relayThenPay()).toMatchObject({
+        payeeInflowLastDayMinor: '60000',
+        payeeRelayedLastDayMinor: '54000',
+        payeePassThroughPercent: 90,
+        payeeHistoryComplete: true,
+      });
+    });
+    it('is left unsaid when the pages run out before the day does', async () => {
+      build({ recipientPaging: { page: 2, maxPages: 2 } });
+
+      expect(await relayThenPay()).toMatchObject({
+        payeeInflowLastDayMinor: '0',
+        payeeRelayedLastDayMinor: '0',
+        payeePassThroughPercent: 0,
+        payeeHistoryComplete: false,
+      });
+    });
+    it('is complete when the pages end exactly as the history does', async () => {
+      build({ recipientPaging: { page: 5, maxPages: 2 } });
+      // three payments in, one out and the payment itself: exactly one full page, then an empty one
+      expect(await relayThenPay()).toMatchObject({ payeeHistoryComplete: true });
+    });
+    it('is complete when the last page it may read is not full', async () => {
+      build({ recipientPaging: { page: 6, maxPages: 1 } });
+      // five records, one page of six
+
+      expect(await relayThenPay()).toMatchObject({ payeeHistoryComplete: true });
+    });
+    it('stops reading once a page reaches back past the day', async () => {
+      build({ recipientPaging: { page: 2, maxPages: 2 } });
+      store.seed(wallet('w-old', 'old'), 100_000n, new Date(0));
+      await pay(500n, wallet('w-old', 'old'), bob);
+      time.now += 60_000;
+      await pay(500n, wallet('w-old', 'old'), bob);
+      time.now += 25 * 3_600_000;
+      await pay(500n);
+      time.now += 60_000;
+
+      const { transfer } = await pay(500n);
+
+      const [stored] = await risk.find({ transferId: transfer.id, limit: 5 });
+      expect(stored?.features['payeeHistoryComplete']).toBe(true);
+    });
   });
   it('leaves top-ups alone: only a user paying from their own wallet is assessed', async () => {
     await transfers.execute({
@@ -287,7 +354,7 @@ describe('RiskMonitor review queue', () => {
         userId: 'alice',
         score: 30,
         bucket: 'medium',
-        rulesVersion: LATEST_RULES_VERSION,
+        rulesVersion: PRIMARY_RULES_VERSION,
         status: 'open',
         openedAt: new Date(time.now),
       },

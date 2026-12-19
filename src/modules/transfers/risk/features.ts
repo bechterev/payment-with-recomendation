@@ -36,12 +36,20 @@ export interface RiskFeatures {
   readonly roundTripSourceMinor: bigint;
   /** This payment as a percent of that (capped at 10000). */
   readonly roundTripPercent: number;
-  /** What the recipient received in the last 24 hours, before this payment. */
+  /**
+   * What other wallets paid the recipient in the last 24 hours, before this payment. Top-ups from the
+   * provider are not counted: money that comes from a card is not money passing through.
+   */
   readonly payeeInflowLastDayMinor: bigint;
-  /** What the recipient sent on in the same 24 hours. */
-  readonly payeeOutflowLastDayMinor: bigint;
-  /** The second as a percent of the first (capped at 10000); 0 when nothing came in. */
+  /**
+   * How much of that the recipient sent on afterwards. Money is matched in time: a payment out only counts
+   * against what had come in before it, so spending an old balance and then being paid counts for nothing.
+   */
+  readonly payeeRelayedLastDayMinor: bigint;
+  /** The second as a percent of the first; 0 when nothing came in. */
   readonly payeePassThroughPercent: number;
+  /** False when the recipient's last day could not be read in full: the three values above are then 0. */
+  readonly payeeHistoryComplete: boolean;
   readonly kycLevel: KycLevel;
 }
 
@@ -53,6 +61,8 @@ export interface FeatureInput {
   readonly payerHistory: readonly TransferRecord[];
   /** The recipient wallet's transfers, newest first. */
   readonly recipientHistory: readonly TransferRecord[];
+  /** Whether `recipientHistory` reaches back past the payment's last 24 hours. */
+  readonly recipientHistoryComplete: boolean;
   /** The provider's account for this currency: what comes from it is a top-up. */
   readonly pspAccountId: string;
   readonly kycLevel: KycLevel;
@@ -103,11 +113,27 @@ export const computeFeatures = (input: FeatureInput): RiskFeatures => {
     }
   }
 
-  const sumOf = (records: readonly TransferRecord[]): bigint =>
-    records.reduce((sum, r) => sum + r.amount.amount, 0n);
-  const recipientRecent = input.recipientHistory.filter((r) => earlier(r) && within(r, DAY_MS));
-  const inflow = sumOf(recipientRecent.filter((r) => r.toAccountId === payee));
-  const outflow = sumOf(recipientRecent.filter((r) => r.fromAccountId === payee));
+  // What came into the recipient and how much of it went out again, in the order it happened.
+  let inflow = 0n;
+  let relayed = 0n;
+  let held = 0n;
+  if (input.recipientHistoryComplete) {
+    // Oldest first; payments of the same moment keep the order they were made in.
+    const flow = input.recipientHistory
+      .filter((r) => earlier(r) && within(r, DAY_MS))
+      .reverse()
+      .sort((x, y) => x.createdAt.getTime() - y.createdAt.getTime());
+    for (const r of flow) {
+      if (r.toAccountId === payee && r.fromAccountId !== input.pspAccountId) {
+        inflow += r.amount.amount;
+        held += r.amount.amount;
+      } else if (r.fromAccountId === payee) {
+        const moved = held < r.amount.amount ? held : r.amount.amount;
+        held -= moved;
+        relayed += moved;
+      }
+    }
+  }
 
   const limit = input.perTransferLimitMinor;
   const nearLimit =
@@ -139,8 +165,9 @@ export const computeFeatures = (input: FeatureInput): RiskFeatures => {
     roundTripSourceMinor: returnedMinor,
     roundTripPercent: returnedMinor === 0n ? 0 : cap((amount * 100n) / returnedMinor),
     payeeInflowLastDayMinor: inflow,
-    payeeOutflowLastDayMinor: outflow,
-    payeePassThroughPercent: inflow === 0n ? 0 : cap((outflow * 100n) / inflow),
+    payeeRelayedLastDayMinor: relayed,
+    payeePassThroughPercent: inflow === 0n ? 0 : Number((relayed * 100n) / inflow),
+    payeeHistoryComplete: input.recipientHistoryComplete,
     kycLevel: input.kycLevel,
   };
 };

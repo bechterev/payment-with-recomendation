@@ -26,7 +26,7 @@ export { PspConfigModule } from './psp-config.module.js';
 export { RiskModule } from './risk/risk.module.js';
 export { parseRiskParams, DEFAULT_RISK_PARAMS } from './risk/params.js';
 export type { RiskParams } from './risk/params.js';
-export { RULES_VERSIONS, isRulesVersion, LATEST_RULES_VERSION } from './risk/rules.js';
+export { RULES_VERSIONS, isRulesVersion, PRIMARY_RULES_VERSION } from './risk/rules.js';
 export type { RulesVersion } from './risk/rules.js';
 export { AccountService } from './account-service.js';
 export { HistoryService } from './history-service.js';
