@@ -28,4 +28,4 @@ Identical calls (same tool, same arguments regardless of key order) run once; re
 - Token estimation is a rough characters-based heuristic; the provider's usage is the source of truth for the budget.
 - A crash between committing a confirmed transfer and marking the draft confirmed leaves the draft `pending`; after it expires, confirming reports "expired" although the transfer exists (visible in history). Rare; acceptable for now.
 - `draft_transfer` does not check that the destination account exists; the failure surfaces at confirmation.
-- Tool results are data, but a model can still be steered by text in them. Today no free text from other users exists in the data (transfers have no memo). Adding memos or contact names requires revisiting this ADR.
+- Tool results are data, but a model can still be steered by text in them. Today no free text from other users exists in the data (transfers have no memo). Adding memos or contact names requires revisiting this ADR (see ADR 0031, which also covers the one text of another user that does reach the model: the masked recipient name).

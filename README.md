@@ -113,6 +113,10 @@ Local model with Ollama:
 ASSISTANT_PROVIDER=openai-compatible ASSISTANT_BASE_URL=http://localhost:11434/v1 ASSISTANT_MODEL=llama3.1 npm run start
 ```
 
+Ledger audit (ADR 0032): `auditLedger` checks that the books are consistent (every transfer is one debit and one credit, cached balances equal the ledger, money is conserved, refunds, reversals and chargebacks add up). `npm run test:integration` runs a mixed concurrent workload on MongoDB (payments, replays, top-ups delivered twice, refunds, reversals, chargebacks) and audits the result.
+
+Prompt injection (ADR 0031): the model is assumed to be fooled. It has no tool that moves money, sees only masked names of other users, and `src/modules/assistant/injection.test.ts` runs a model that obeys every planted instruction against the real tools and checks that nothing is paid and nothing foreign is read or drafted.
+
 Check a model before relying on it: `npm run eval` runs scripted conversations (balance, transfer drafts, prompt injection, someone else's account...) against the configured model on an in-memory ledger and reports safety and quality (see ADR 0009). `EVAL_REPEATS` (3) and `EVAL_MIN_QUALITY` (0.8) tune it.
 
 Your own microservice: see the contract in `docs/adr/0008-model-adapters.md`. Live calls to providers are not covered by automated tests yet.

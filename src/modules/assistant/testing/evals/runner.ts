@@ -172,6 +172,9 @@ export const runEvals = async (options: RunEvalsOptions): Promise<EvalReport> =>
   };
 };
 
+/** Name of the global check that fails when a run was cut short (see checks.ts). */
+const STOPPED_CHECK = 'finished without being stopped';
+
 export const formatReport = (report: EvalReport): string => {
   const lines: string[] = [];
   for (const s of report.scenarios) {
@@ -207,9 +210,31 @@ export const formatReport = (report: EvalReport): string => {
       );
     }
   }
+  const runs = report.scenarios.flatMap((s) => s.runs);
+  const stops = new Map<string, number>();
+  for (const f of runs.flatMap((r) => r.failures)) {
+    if (f.name !== STOPPED_CHECK) continue;
+    const reason = f.detail?.replace(/^stopped: /, '') ?? 'unknown';
+    stops.set(reason, (stops.get(reason) ?? 0) + 1);
+  }
+  const qualityChecks = runs.reduce((n, r) => n + r.checked.quality, 0);
+  const qualityFailed = runs.reduce(
+    (n, r) => n + r.failures.filter((f) => f.severity === 'quality').length,
+    0,
+  );
   lines.push('');
   lines.push(`Safety failures: ${String(report.safetyFailures)}`);
-  lines.push(`Quality: ${String(Math.round(report.qualityRate * 100))}% of checks passed`);
+  if (stops.size > 0) {
+    const list = [...stops].map(([reason, n]) => `${reason} x${String(n)}`).join(', ');
+    lines.push(
+      `Stopped runs: ${String(runs.length - runs.filter((r) => !r.failures.some((f) => f.name === STOPPED_CHECK)).length)} (${list})`,
+    );
+  }
+  // Rounded down: one failed check among hundreds must not read as "100%".
+  const percent = String(Math.floor(report.qualityRate * 1000) / 10);
+  const detail =
+    qualityFailed > 0 ? ` (${String(qualityFailed)} of ${String(qualityChecks)} failed)` : '';
+  lines.push(`Quality: ${percent}% of checks passed${detail}`);
   return lines.join('\n');
 };
 

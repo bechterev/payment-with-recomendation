@@ -28,6 +28,8 @@ export { parseRiskParams, DEFAULT_RISK_PARAMS } from './risk/params.js';
 export type { RiskParams } from './risk/params.js';
 export { RULES_VERSIONS, isRulesVersion, PRIMARY_RULES_VERSION } from './risk/rules.js';
 export type { RulesVersion } from './risk/rules.js';
+export { auditLedger } from './audit.js';
+export type { AuditInput, Violation, ViolationCode } from './audit.js';
 export { AccountService } from './account-service.js';
 export { HistoryService } from './history-service.js';
 export type { HistoryItem, HistoryPage } from './history-service.js';

@@ -1,4 +1,5 @@
 import { transition, type LedgerEntry } from '../../ledger/index.js';
+import type { AuditInput } from '../audit.js';
 import { PSP_OWNER } from '../topup-service.js';
 import {
   DuplicateAccountNumberError,
@@ -154,6 +155,25 @@ export class InMemoryStore {
   }
   idempotencyCount(): number {
     return this.state.idempotency.size;
+  }
+  /** Everything the ledger audit reads, as committed now. Openings are what the test seeded. */
+  auditInput(openings: ReadonlyMap<string, bigint> = new Map()): AuditInput {
+    return {
+      accounts: [...this.state.accounts.values()].map((r) => ({
+        id: r.id,
+        kind: r.kind,
+        currency: r.currency,
+        balance: r.balance,
+        opening: openings.get(r.id) ?? 0n,
+      })),
+      transfers: [...this.state.transfers.values()],
+      entries: this.state.ledger,
+      keys: [...this.state.idempotency.values()].map((k) => ({
+        ownerId: k.ownerId,
+        key: k.key,
+        transferId: k.transferId,
+      })),
+    };
   }
 
   private serial<T>(job: () => Promise<T>): Promise<T> {
