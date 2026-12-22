@@ -71,6 +71,16 @@ export class TransferService {
     return result;
   }
 
+  /**
+   * Whether this caller's key already belongs to a transfer, that is, whether the money of that request
+   * has moved. Reads only. For callers that must not take their own bookkeeping as the truth.
+   */
+  async wasExecuted(ownerId: string, idempotencyKey: string): Promise<boolean> {
+    return this.deps.uow.run(
+      async (tx) => (await tx.idempotency.find(ownerId, idempotencyKey)) !== undefined,
+    );
+  }
+
   private async commit(command: TransferCommand): Promise<TransferResult> {
     try {
       return await this.deps.uow.run((tx) => this.executeIn(tx, command));

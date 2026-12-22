@@ -107,13 +107,20 @@ export class DraftService {
     const draft = await this.deps.store.get(draftId);
     // Same error for "missing" and "not yours".
     if (!draft || draft.userId !== userId) throw new DraftNotFoundError();
-    if (draft.status === 'pending' && this.deps.clock.now().getTime() > draft.expiresAt.getTime()) {
+    // The draft id is the idempotency key: a double click or a retry replays instead of paying twice.
+    const idempotencyKey = `draft:${draft.id}`;
+    // Expiry refuses a NEW payment only. A draft can be `pending` although its money has moved (the
+    // process died before marking it): telling the user "expired" then would invite a second payment.
+    if (
+      draft.status === 'pending' &&
+      this.deps.clock.now().getTime() > draft.expiresAt.getTime() &&
+      !(await this.deps.transfers.wasExecuted(userId, idempotencyKey))
+    ) {
       throw new DraftExpiredError();
     }
-    // The draft id is the idempotency key: a double click or a retry replays instead of paying twice.
     const result = await this.deps.transfers.execute({
       ownerId: userId,
-      idempotencyKey: `draft:${draft.id}`,
+      idempotencyKey,
       fromAccountId: draft.fromAccountId,
       toAccountId: draft.toAccountId,
       amount: draft.amount,

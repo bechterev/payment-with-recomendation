@@ -232,3 +232,23 @@ describe('TransferService.execute', () => {
     );
   });
 });
+
+describe('TransferService.wasExecuted', () => {
+  it('is true only for a key of this caller that has moved money', async () => {
+    const { ownerId, idempotencyKey } = command();
+    expect(await service.wasExecuted(ownerId, idempotencyKey)).toBe(false);
+
+    await service.execute(command());
+
+    expect(await service.wasExecuted(ownerId, idempotencyKey)).toBe(true);
+    expect(await service.wasExecuted('somebody-else', idempotencyKey)).toBe(false);
+    expect(await service.wasExecuted(ownerId, 'another-key')).toBe(false);
+  });
+  it('stays false when the transfer was refused', async () => {
+    const refused = command({ amount: money(5000n, 'EUR') });
+
+    await expect(service.execute(refused)).rejects.toBeInstanceOf(InsufficientFundsError);
+
+    expect(await service.wasExecuted(refused.ownerId, refused.idempotencyKey)).toBe(false);
+  });
+});

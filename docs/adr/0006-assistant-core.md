@@ -26,6 +26,6 @@ Identical calls (same tool, same arguments regardless of key order) run once; re
 ## Known limits
 
 - Token estimation is a rough characters-based heuristic; the provider's usage is the source of truth for the budget.
-- A crash between committing a confirmed transfer and marking the draft confirmed leaves the draft `pending`; after it expires, confirming reports "expired" although the transfer exists (visible in history). Rare; acceptable for now.
+- A crash between committing a confirmed transfer and marking the draft confirmed leaves the draft `pending`. Confirming again, however late, replays the transfer and marks the draft: expiry refuses only a draft whose key (`draft:<id>`) has no transfer yet. It used to report "expired", which invited the user to pay a second time. What is left: a confirmation that arrives after expiry while an earlier one, sent in time, is still committing can still be told "expired" (the earlier request itself reports success). And what runs after a transfer (the risk assessment) is not repeated for the replay, so a crash there leaves that payment unassessed.
 - `draft_transfer` does not check that the destination account exists; the failure surfaces at confirmation.
 - Tool results are data, but a model can still be steered by text in them. Today no free text from other users exists in the data (transfers have no memo). Adding memos or contact names requires revisiting this ADR (see ADR 0031, which also covers the one text of another user that does reach the model: the masked recipient name).

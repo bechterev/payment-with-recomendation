@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { money } from '../../shared/money.js';
 import { InsufficientFundsError } from '../ledger/index.js';
 import {
@@ -18,6 +18,7 @@ const TTL = 10 * 60_000;
 let store: InMemoryStore;
 let clock: TestClock;
 let drafts: DraftService;
+let draftStore: InMemoryDraftStore;
 let n: number;
 
 const input = (over: Partial<{ from: string; to: string; cents: bigint }> = {}): DraftInput => ({
@@ -40,8 +41,9 @@ beforeEach(() => {
     0n,
   );
   const newId = (): string => `id-${String((n += 1))}`;
+  draftStore = new InMemoryDraftStore();
   drafts = new DraftService({
-    store: new InMemoryDraftStore(),
+    store: draftStore,
     accounts: new AccountService({ accounts: store.accounts, clock, newId }),
     recipients: store.accounts,
     profiles: store.profiles,
@@ -257,6 +259,44 @@ describe('DraftService.confirm', () => {
 
     await expect(drafts.confirm('alice', draft.id)).resolves.toMatchObject({ replayed: true });
     expect(store.transferCount()).toBe(1);
+  });
+  describe('when the process dies after the money moved but before the draft was marked', () => {
+    const paidButUnmarked = async (): Promise<string> => {
+      const { draft } = await drafts.create('alice', input());
+      vi.spyOn(draftStore, 'markConfirmed').mockRejectedValueOnce(new Error('crash'));
+      await expect(drafts.confirm('alice', draft.id)).rejects.toThrow('crash');
+      expect(store.balance('wa')).toBe(700n);
+      expect((await draftStore.get(draft.id))?.status).toBe('pending');
+      return draft.id;
+    };
+
+    it('says the transfer happened, not "expired", however late the user asks again', async () => {
+      const id = await paidButUnmarked();
+      clock.advance(TTL * 10);
+
+      const again = await drafts.confirm('alice', id);
+
+      expect(again.replayed).toBe(true);
+      expect(store.balance('wa')).toBe(700n);
+      expect(store.transferCount()).toBe(1);
+    });
+    it('marks the draft confirmed on the way, with that transfer', async () => {
+      const id = await paidButUnmarked();
+      clock.advance(TTL + 1);
+
+      const again = await drafts.confirm('alice', id);
+
+      expect(await draftStore.get(id)).toMatchObject({
+        status: 'confirmed',
+        transferId: again.transfer.id,
+      });
+    });
+    it('still tells nobody else about the draft', async () => {
+      const id = await paidButUnmarked();
+      clock.advance(TTL + 1);
+
+      await expect(drafts.confirm('bob', id)).rejects.toBeInstanceOf(DraftNotFoundError);
+    });
   });
   it('propagates insufficient funds and leaves the draft pending so it can be retried', async () => {
     const { draft } = await drafts.create('alice', input({ cents: 5000n }));
